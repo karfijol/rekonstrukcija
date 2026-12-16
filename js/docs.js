@@ -96,7 +96,11 @@ async function showDocx(dlg, file, link) {
   $('#dvNav', dlg).innerHTML = '';
   const q = norm(link.find).replace(/\s/g, ''); let first = null, n = 0;
   if (q) $$('.dv-doc tr, .dv-doc p, .dv-doc li', body).forEach((el) => { if (el.closest('.hit') || el.querySelector('tr')) return; if (norm(el.textContent).replace(/\s/g, '').includes(q)) { el.classList.add('hit'); n++; first = first || el; } });
-  $('#dvInfo', dlg).textContent = q ? (n ? `„${link.find}” – ${n} pogodak` : `„${link.find}” nije pronađeno`) : '';
+  if (link.term) $$('.hit', body).forEach((el) => {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+    nodes.forEach((tn) => { if (norm(tn.data).includes(norm(link.term).trim())) { const span = document.createElement('span'); span.innerHTML = markHtml(tn.data, link.term); tn.replaceWith(span); } });
+  });
+  $('#dvInfo', dlg).textContent = q ? (n ? `„${link.term || link.find}” pronađeno` : `„${link.find}” nije pronađeno`) : '';
   if (first) setTimeout(() => first.scrollIntoView({ block: 'center' }), 50);
 }
 
@@ -119,18 +123,22 @@ export function allSources() {
   const files = D().offers.flatMap((o) => (o.files || []).map((f) => ({ link: { offer: o.id, file: f.id }, name: `${f.name} (ponuda: ${o.supplier || '—'})` })));
   return [...docs, ...files];
 }
-export async function searchDocs(term, onHit) {
+export async function searchDocs(term, onHit, onProgress) {
   const q = norm(term).replace(/\s/g, ''); if (q.length < 2) return 0; let n = 0;
-  for (const s of allSources()) {
+  const all = allSources();
+  for (const [si, s] of all.entries()) {
+    onProgress?.(si + 1, all.length, s.name);
     for (const t of await textsOf(s.link)) {
       const nt = norm(t.text); const at = nt.replace(/\s/g, '').indexOf(q); if (at < 0) continue;
-      const idx = nt.indexOf(norm(term).split(' ')[0]);
-      const snip = t.text.slice(Math.max(0, idx - 40), idx + 120).replace(/\s+/g, ' ');
-      onHit({ ...s, link: { ...s.link, ...t.loc, find: t.loc.find ? t.loc.find : term }, loc: t.loc, snip }); n++;
+      const flat = t.text.replace(/\s+/g, ' '); const nf = norm(flat);
+      let idx = nf.indexOf(norm(term)); if (idx < 0) idx = Math.max(0, nf.indexOf(norm(term).split(' ')[0]));
+      const snip = (idx > 50 ? '…' : '') + flat.slice(Math.max(0, idx - 50), idx + 130) + (flat.length > idx + 130 ? '…' : '');
+      onHit({ ...s, link: { ...s.link, ...t.loc, find: t.loc.find ? t.loc.find : term, term }, loc: t.loc, snip }); n++;
     }
   }
   return n;
 }
+export async function warmDocs() { for (const s of allSources()) await textsOf(s.link).catch(() => {}); }
 export const searchButton = (term) => `<button type="button" class="btn sm ghost" data-dsearch="${esc(term)}">${icon('search')} Traži u dokumentima</button>`;
 export function bindSearchButtons(root) { $$('[data-dsearch]', root).forEach((b) => b.onclick = (e) => { e.preventDefault(); searchDialog(b.dataset.dsearch); }); }
 export function searchDialog(term = '') {
@@ -152,14 +160,14 @@ export function searchDialog(term = '') {
 async function showPdf(dlg, file, link) {
   const lib = await getPdf();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), useSystemFonts: true }).promise;
-  const want = norm(link.find);
+  const want = norm(link.term || link.find);
   // stranice na kojima piše traženi tekst
   let hits = [];
   if (want) for (let p = 1; p <= pdf.numPages; p++) { const tc = await (await pdf.getPage(p)).getTextContent(); if (norm(tc.items.map((i) => i.str).join(' ')).replace(/\s/g, '').includes(want.replace(/\s/g, ''))) hits.push(p); }
   let page = link.page && (!hits.length || hits.includes(link.page)) ? link.page : hits[0] || link.page || 1;
   let zoom = 1;
   V.page = page;
-  const info = () => { $('#dvInfo', dlg).textContent = `Stranica ${page} od ${pdf.numPages}` + (want ? (hits.length ? ` · „${link.find}” na str. ${hits.join(', ')}` : ` · „${link.find}” nije pronađeno`) : ''); };
+  const info = () => { $('#dvInfo', dlg).textContent = `Stranica ${page} od ${pdf.numPages}` + (want ? (hits.length ? ` · „${link.term || link.find}” na str. ${hits.join(', ')}` : ` · „${link.term || link.find}” nije pronađeno`) : ''); };
   $('#dvNav', dlg).innerHTML = `<button class="btn sm ghost icon-only" id="dvPrev" aria-label="Prethodna stranica">${icon('left')}</button><button class="btn sm ghost icon-only" id="dvNext" aria-label="Sljedeća stranica">${icon('right')}</button><button class="btn sm ghost icon-only" id="dvZo" aria-label="Umanji">${icon('zout')}</button><button class="btn sm ghost icon-only" id="dvZi" aria-label="Povećaj">${icon('zin')}</button>`;
   const render = async () => {
     V.page = page; info();
@@ -196,6 +204,15 @@ async function showPdf(dlg, file, link) {
   await render();
 }
 
+// označi pojam unutar teksta (vraća HTML)
+function markHtml(text, term) {
+  const s = String(text ?? ''); if (!term) return esc(s);
+  const nm = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  const ns = s.normalize('NFC').split('').map((ch) => nm(ch).charAt(0) || ch).join(''), nt = nm(String(term).trim()); if (!nt) return esc(s);
+  let out = '', from = 0, i;
+  while ((i = ns.indexOf(nt, from)) > -1) { out += esc(s.slice(from, i)) + '<mark>' + esc(s.slice(i, i + nt.length)) + '</mark>'; from = i + nt.length; }
+  return out + esc(s.slice(from));
+}
 function showXlsx(dlg, buf, link) {
   const wb = XLSX.read(buf, { type: 'array' });
   let best = null;
@@ -206,7 +223,7 @@ function showXlsx(dlg, buf, link) {
   $('#dvInfo', dlg).textContent = `${best.n}${target ? ` · red ${target}` : ''}`;
   $('#dvNav', dlg).innerHTML = '';
   const from = 0, to = rows.length;
-  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${esc(r[c] ?? '')}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${markHtml(r[c] ?? '', link.term || (link.row ? '' : link.find))}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   if (target) {
     // red s cijenom je često ispod dugog opisa: označi i opis iznad (do prethodnog retka s jedinicom mjere)
     for (let n = target - 1; n > 0 && n > target - 12; n--) { const r = rows[n - 1] || []; if (String(r[2] || '').trim() || /UKUPNO/i.test(String(r[1] || ''))) break; $('#dvr' + n, dlg)?.classList.add('ctx'); if (String(r[0] || '').trim()) break; }

@@ -148,6 +148,19 @@ pre.text{white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto;back
 .rec{display:grid;gap:4px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:var(--panel2);margin-bottom:10px}
 .rec b.big{font:700 20px/1.2 "Space Grotesk",sans-serif}
 
+.search-card{padding:14px;margin-bottom:18px}
+.search-box{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:0 14px;color:var(--muted)}
+.search-box:focus-within{border-color:var(--yel2);box-shadow:0 0 0 3px color-mix(in srgb,var(--yel) 30%,transparent)}
+.search-box .ic{width:20px;height:20px}
+.search-box input{border:0;background:transparent;box-shadow:none!important;min-height:50px;padding:0;font-size:16px;color:var(--fg)}
+#gRes:not(:empty){margin-top:12px;max-height:60vh;overflow:auto}
+.gs-head{margin:2px 2px 8px}
+.gs-grp{margin-bottom:12px}
+.gs-g{font:600 13px Inter,sans-serif;margin:0 2px 6px;display:flex;gap:6px;align-items:center}
+.gs-r{display:grid;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:9px 12px;margin-bottom:6px;cursor:pointer;font-size:13px;color:var(--fg)}
+.gs-r:hover{border-color:var(--yel2);background:color-mix(in srgb,var(--yel) 6%,var(--panel))}
+.gs-r span{color:var(--muted)}
+mark{background:color-mix(in srgb,var(--yel) 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .contacts{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .contact{display:grid;gap:8px;margin:0}
 .ct-top{display:flex;gap:12px;align-items:center;cursor:pointer}

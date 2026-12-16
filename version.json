@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "date": "2026-12-16",
-  "changes": "Novi izgled i ikone. Dokumenti se otvaraju na mjestu stavke (troškovnik, statika, ponude, računi), pretraga dokumenata. Kontakti: poziv i e-pošta s prilozima. Oznaka „radim sam” s izračunom uštede."
+  "changes": "Tražilica na početnom ekranu: pretražuje cijelu aplikaciju i sve dokumente, a rezultat otvara dokument na mjestu s označenim pojmom."
 }

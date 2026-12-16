@@ -4,11 +4,11 @@ import { S, onChange, save, upsert, remove, setSettings, replaceAll, syncPull, s
 import { getGithubCfg, setGithubCfg, pullGithub, merge, emptyData } from './store.js';
 import { getClaudeCfg, setClaudeCfg, testClaude } from './import.js';
 import { makeCtx, overall, refTotal } from './compare.js';
-import { renderTroskovnik, renderPonude, renderEditor, renderUsporedba, renderMaterijal, openEditor, askTypeFor, urg, orderDate, secLabel } from './offers.js';
+import { renderTroskovnik, renderPonude, renderEditor, renderUsporedba, renderMaterijal, openEditor, askTypeFor, urg, orderDate, secLabel, editItem, editMaterial, itemTitle } from './offers.js';
 import { APP_VERSION, versionLabel, checkForUpdate } from './version.js';
 import { icon } from './icons.js';
 import { composeMail, telHref } from './mail.js';
-import { renderDokumenti, linkButtons, bindLinkButtons, addDoc, searchDialog } from './docs.js';
+import { renderDokumenti, linkButtons, bindLinkButtons, addDoc, searchDialog, searchDocs, openDocAt, warmDocs } from './docs.js';
 
 const D = () => S.data;
 const VIEWS = { pregled: renderPregled, ponude: renderPonude, uredi: renderEditor, usporedba: renderUsporedba, troskovnik: renderTroskovnik, materijal: renderMaterijal, faze: renderFaze, troskovi: renderTroskovi, kontakti: renderKontakti, dokumenti: renderDokumenti, postavke: renderPostavke };
@@ -24,7 +24,7 @@ function route() {
   window.scrollTo(0, 0);
 }
 function render() {
-  if (document.activeElement?.classList.contains('price-in')) return; // ne prekidaj unos cijena
+  if (document.activeElement?.classList.contains('price-in') || document.activeElement?.id === 'gQ') return; // ne prekidaj unos
   $('#brandSub').textContent = D().settings.title || 'kuće';
   if (view === 'dobrodoslica') return renderWelcome($('#v-pregled'));
   const el = $('#v-' + view);
@@ -71,6 +71,8 @@ function renderPregled(el) {
   el.innerHTML = `
   <div class="head"><div><h1>${esc(D().settings.title || 'Rekonstrukcija kuće')}</h1><p>${esc(D().settings.opis || '')}</p></div>
    <div class="acts"><button class="btn" id="pNew">${icon('plus')} Ponuda</button><a class="btn ghost" href="#troskovi">${icon('plus')} Trošak</a></div></div>
+  <div class="card search-card"><label class="search-box" for="gQ">${icon('search')}<input id="gQ" type="search" placeholder="Traži pojam u aplikaciji i svim dokumentima – npr. HEA 240, parket, Kovač, Ø10" value="${esc(gTerm)}" autocomplete="off" enterkeyhint="search" aria-label="Traži"></label>
+   <div id="gRes"></div></div>
   <div class="kpis">
    <div class="kpi"><div class="l">Plan (troškovnik + ostalo)</div><div class="v">${eur(plan)}</div><div class="d">s PDV-om · rezerva ${eur(res)}</div></div>
    <div class="kpi hi"><div class="l">Najpovoljnije prema ponudama</div><div class="v">${eur(all.best + extra)}</div><div class="d">${all.covered}/${all.secs.length} skupina riješeno</div></div>
@@ -88,6 +90,59 @@ function renderPregled(el) {
    ${ph.map((p) => { const b = phaseBudget(ctx, p), s = spent((c) => c.phase === p.id); return `<div class="rowbar"><span>${esc(p.n + '. ' + p.name)}</span><div class="track"><i class="plan" style="width:${b / max * 100}%"></i><i class="real ${s > b ? 'over' : ''}" style="width:${s / max * 100}%"></i></div><span class="muted small nowrap">${eur(s)} / ${eur(b)}</span></div>`; }).join('')}</div>
   ${(D().settings.napomene || []).length ? `<div class="card"><h2>Na što paziti</h2><ul style="margin:0;padding-left:20px;display:grid;gap:8px">${D().settings.napomene.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}`;
   $('#pNew', el).onclick = () => askNew();
+  const q = $('#gQ', el);
+  q.onfocus = () => { if (!warmed) { warmed = true; warmDocs(); } };
+  q.oninput = () => { clearTimeout(gT); gTerm = q.value; gT = setTimeout(() => globalSearch(el), 350); };
+  q.onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(gT); globalSearch(el); } if (e.key === 'Escape') { q.value = gTerm = ''; globalSearch(el); } };
+  if (gTerm) globalSearch(el);
+}
+
+// ---------------- tražilica ----------------
+let gTerm = '', gT, warmed = false, gRun = 0;
+const nrm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ');
+// isječak teksta oko pojma, s označenim pojmom
+function snippet(text, term) {
+  const flat = String(text ?? '').replace(/\s+/g, ' '); const nf = nrm(flat); const nt = nrm(term).trim();
+  let i = nf.indexOf(nt); if (i < 0) return esc(flat.slice(0, 140));
+  const a = Math.max(0, i - 50), z = Math.min(flat.length, i + nt.length + 90);
+  return (a ? '…' : '') + esc(flat.slice(a, i)) + '<mark>' + esc(flat.slice(i, i + nt.length)) + '</mark>' + esc(flat.slice(i + nt.length, z)) + (z < flat.length ? '…' : '');
+}
+function searchApp(term) {
+  const t = nrm(term).trim(); if (t.length < 2) return [];
+  const has = (...v) => nrm(v.join(' ')).includes(t);
+  const out = []; const d = D();
+  const ph = (id) => d.phases.find((p) => p.id === id);
+  for (const it of d.items) if (has(it.rb, it.opis, it.sub, it.jm)) out.push({ g: 'Troškovnik', title: `${it.rb} ${itemTitle(it)}`, text: it.opis + ' ' + it.sub, open: () => editItem(it.id) });
+  for (const m of d.materials) if (has(m.name, m.note, m.supplier)) out.push({ g: 'Materijal', title: m.name, text: m.name + ' ' + (m.note || '') + ' ' + (m.supplier || ''), open: () => editMaterial(m.id) });
+  for (const o of d.offers) {
+    if (has(o.supplier, o.note, ...(o.files || []).map((f) => f.name))) out.push({ g: 'Ponude', title: `${o.supplier || 'Ponuda'}${o.type === 'trgovina' ? ' (trgovina)' : ''}`, text: [o.note, ...(o.files || []).map((f) => f.name)].join(' ') || o.supplier, open: () => openEditor(o.id) });
+  }
+  for (const c of d.costs) if (has(c.desc, c.supplier, c.note, c.cat)) out.push({ g: 'Troškovi', title: `${c.desc} · ${eur2(c.amount)}`, text: [c.desc, c.supplier, c.note].join(' · '), open: () => editCost(c.id) });
+  for (const c of d.contacts) if (has(c.name, c.role, c.phone, c.email, c.note)) out.push({ g: 'Kontakti', title: c.name || c.role, text: [c.role, c.phone, c.email, c.note].join(' · '), open: () => editContact(c.id) });
+  for (const p of d.phases) if (has(p.name, p.note)) out.push({ g: 'Faze', title: `${p.n}. ${p.name}`, text: p.name + ' ' + (p.note || ''), open: () => editPhase(p.id) });
+  (d.settings.napomene || []).forEach((n) => { if (has(n)) out.push({ g: 'Napomene', title: 'Na što paziti', text: n, open: () => {} }); });
+  return out;
+}
+async function globalSearch(el) {
+  const box = $('#gRes', el); if (!box) return;
+  const term = gTerm.trim(); const run = ++gRun;
+  if (nrm(term).length < 2) { box.innerHTML = ''; return; }
+  const app = searchApp(term); const docHits = [];
+  const draw = (status) => {
+    if (run !== gRun) return;
+    const groups = {}; app.forEach((r, i) => (groups[r.g] = groups[r.g] || []).push(i));
+    const byDoc = {}; docHits.forEach((h, i) => (byDoc[h.name] = byDoc[h.name] || []).push(i));
+    box.innerHTML = `<div class="gs-head small muted">${status}</div>
+     ${Object.entries(groups).map(([g, ix]) => `<div class="gs-grp"><div class="gs-g">${esc(g)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 12).map((i) => `<button class="gs-r" data-a="${i}"><b>${snippet(app[i].title, term)}</b><span>${snippet(app[i].text, term)}</span></button>`).join('')}${ix.length > 12 ? `<div class="src">… i još ${ix.length - 12}</div>` : ''}</div>`).join('')}
+     ${Object.entries(byDoc).map(([name, ix]) => `<div class="gs-grp"><div class="gs-g">${icon('file')} ${esc(name)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 10).map((i) => { const h = docHits[i]; return `<button class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${snippet(h.snip, term)}</span></button>`; }).join('')}${ix.length > 10 ? `<div class="src">… i još ${ix.length - 10} mjesta</div>` : ''}</div>`).join('')}
+     ${!app.length && !docHits.length && /završ/.test(status) ? '<div class="empty">Pojam nije pronađen ni u aplikaciji ni u dokumentima.</div>' : ''}`;
+    $$('[data-a]', box).forEach((b) => b.onclick = () => app[+b.dataset.a].open());
+    $$('[data-d]', box).forEach((b) => b.onclick = () => openDocAt(docHits[+b.dataset.d].link));
+  };
+  draw('Pretražujem dokumente…');
+  let last = 0;
+  await searchDocs(term, (h) => docHits.push(h), (i, n, name) => { if (Date.now() - last > 250) { last = Date.now(); draw(`Pretražujem dokumente ${i}/${n}: ${esc(name)}`); } });
+  draw(`Pretraga završena: ${app.length} u aplikaciji, ${docHits.length} mjesta u dokumentima.`);
 }
 function askNew() {
   openDialog(`<h2>Nova ponuda</h2><div class="act"><button class="btn ghost" value="cancel">Odustani</button><button class="btn ghost" name="t" value="trgovina">Trgovina</button><button class="btn" name="t" value="izvodac">Izvođač</button></div>`, (fd, f, sub) => openEditor(null, { type: sub?.value || 'izvodac' }));

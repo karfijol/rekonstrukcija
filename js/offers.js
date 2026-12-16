@@ -56,7 +56,7 @@ export function renderTroskovnik(el) {
   };
 }
 export const itemLinks = (it) => [...(refDoc() ? [{ doc: refDoc().id, row: it.row, label: 'Troškovnik' }] : []), ...(it.links || [])];
-function editItem(id) {
+export function editItem(id) {
   const it = D().items.find((i) => i.id === id);
   const f = openDialog(`<h2>${esc(it.rb)} ${esc(it.sub || '')}</h2><div class="acts">${linkButtons(itemLinks(it))}${searchButton(it.sub || itemTitle(it).split(' ').slice(0, 4).join(' '))}</div><p class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">${esc(it.opis)}</p>
    <div class="form"><label>Količina (${esc(it.jm)})<input name="kol" inputmode="decimal" value="${esc(it.kol)}"></label><label>Jed. cijena bez PDV-a (€)<input name="ref" inputmode="decimal" value="${esc(it.ref ?? '')}"></label>
@@ -436,7 +436,7 @@ export function renderMaterijal(el) {
   $('#mReq', el).onclick = () => requestDialog(rows);
   bindSrc(el);
 }
-function editMaterial(id) {
+export function editMaterial(id) {
   const m = id ? D().materials.find((x) => x.id === id) : { id: uid('m'), name: '', jm: 'kom', kol: 1, stavka: '', faza: '', lead: 7, orderDate: '', status: 'treba naručiti', supplier: '', est: null, src: 'RUČNO', note: '' };
   const itemOpts = '<option value="">— nije vezano uz stavku —</option>' + D().secs.map((s) => `<optgroup label="${esc(secLabel(s))}">${D().items.filter((i) => i.sec === s.id).map((i) => `<option value="${i.id}" ${i.id === m.stavka ? 'selected' : ''}>${esc((i.rb + ' ' + itemTitle(i)).slice(0, 90))}</option>`).join('')}</optgroup>`).join('');
   const it = D().items.find((i) => i.id === m.stavka);
