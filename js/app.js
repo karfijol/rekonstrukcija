@@ -26,7 +26,7 @@ function route() {
 function render() {
   if (document.activeElement?.classList.contains('price-in') || document.activeElement?.id === 'gQ') return; // ne prekidaj unos
   $('#brandSub').textContent = D().settings.title || 'kuće';
-  if (view === 'dobrodoslica') return renderWelcome($('#v-pregled'));
+  if (view === 'dobrodoslica') { if (D().items.length) return route(); return renderWelcome($('#v-pregled')); }
   const el = $('#v-' + view);
   try { VIEWS[view](el); } catch (e) { console.error(e); el.innerHTML = `<div class="note bad">Greška pri prikazu: ${esc(e.message)}</div>`; }
   labelStacks(el);
@@ -128,21 +128,29 @@ async function globalSearch(el) {
   const term = gTerm.trim(); const run = ++gRun;
   if (nrm(term).length < 2) { box.innerHTML = ''; return; }
   const app = searchApp(term); const docHits = [];
-  const draw = (status) => {
-    if (run !== gRun) return;
-    const groups = {}; app.forEach((r, i) => (groups[r.g] = groups[r.g] || []).push(i));
-    const byDoc = {}; docHits.forEach((h, i) => (byDoc[h.name] = byDoc[h.name] || []).push(i));
-    box.innerHTML = `<div class="gs-head small muted">${status}</div>
-     ${Object.entries(groups).map(([g, ix]) => `<div class="gs-grp"><div class="gs-g">${esc(g)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 12).map((i) => `<button class="gs-r" data-a="${i}"><b>${snippet(app[i].title, term)}</b><span>${snippet(app[i].text, term)}</span></button>`).join('')}${ix.length > 12 ? `<div class="src">… i još ${ix.length - 12}</div>` : ''}</div>`).join('')}
-     ${Object.entries(byDoc).map(([name, ix]) => `<div class="gs-grp"><div class="gs-g">${icon('file')} ${esc(name)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 10).map((i) => { const h = docHits[i]; return `<button class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${snippet(h.snip, term)}</span></button>`; }).join('')}${ix.length > 10 ? `<div class="src">… i još ${ix.length - 10} mjesta</div>` : ''}</div>`).join('')}
-     ${!app.length && !docHits.length && /završ/.test(status) ? '<div class="empty">Pojam nije pronađen ni u aplikaciji ni u dokumentima.</div>' : ''}`;
-    $$('[data-a]', box).forEach((b) => b.onclick = () => app[+b.dataset.a].open());
-    $$('[data-d]', box).forEach((b) => b.onclick = () => openDocAt(docHits[+b.dataset.d].link));
+  // rezultati se samo dodaju (ne crtaju ponovno), da klik na rezultat radi i dok pretraga još traje
+  const groups = {}; app.forEach((r, i) => (groups[r.g] = groups[r.g] || []).push(i));
+  box.innerHTML = `<div class="gs-head small muted" id="gsStatus">Pretražujem dokumente…</div>
+   ${Object.entries(groups).map(([g, ix]) => `<div class="gs-grp"><div class="gs-g">${esc(g)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 12).map((i) => `<button type="button" class="gs-r" data-a="${i}"><b>${snippet(app[i].title, term)}</b><span>${snippet(app[i].text, term)}</span></button>`).join('')}${ix.length > 12 ? `<div class="src">… i još ${ix.length - 12}</div>` : ''}</div>`).join('')}
+   <div id="gsDocs"></div>`;
+  box.onclick = (e) => {
+    const a = e.target.closest('[data-a]'); if (a) { app[+a.dataset.a].open(); return; }
+    const d = e.target.closest('[data-d]'); if (d) openDocAt(docHits[+d.dataset.d].link);
   };
-  draw('Pretražujem dokumente…');
-  let last = 0;
-  await searchDocs(term, (h) => docHits.push(h), (i, n, name) => { if (Date.now() - last > 250) { last = Date.now(); draw(`Pretražujem dokumente ${i}/${n}: ${esc(name)}`); } });
-  draw(`Pretraga završena: ${app.length} u aplikaciji, ${docHits.length} mjesta u dokumentima.`);
+  const docsEl = $('#gsDocs', box); const grpEl = {};
+  const addHit = (h) => {
+    if (run !== gRun) return;
+    const i = docHits.push(h) - 1;
+    let g = grpEl[h.name];
+    if (!g) { docsEl.insertAdjacentHTML('beforeend', `<div class="gs-grp"><div class="gs-g">${icon('file')} ${esc(h.name)} <span class="muted" data-n>0</span></div><div data-list></div></div>`); g = grpEl[h.name] = { el: docsEl.lastElementChild, n: 0 }; }
+    g.n++; g.el.querySelector('[data-n]').textContent = g.n;
+    if (g.n <= 10) g.el.querySelector('[data-list]').insertAdjacentHTML('beforeend', `<button type="button" class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${snippet(h.snip, term)}</span></button>`);
+  };
+  const status = (t) => { if (run === gRun) { const s = $('#gsStatus', box); if (s) s.innerHTML = t; } };
+  await searchDocs(term, addHit, (i, n, name) => status(`Pretražujem dokumente ${i}/${n}: ${esc(name)}`));
+  if (run !== gRun) return;
+  status(`Pretraga završena: ${app.length} u aplikaciji, ${docHits.length} mjesta u dokumentima.`);
+  if (!app.length && !docHits.length) docsEl.innerHTML = '<div class="empty">Pojam nije pronađen ni u aplikaciji ni u dokumentima.</div>';
 }
 function askNew() {
   openDialog(`<h2>Nova ponuda</h2><div class="act"><button class="btn ghost" value="cancel">Odustani</button><button class="btn ghost" name="t" value="trgovina">Trgovina</button><button class="btn" name="t" value="izvodac">Izvođač</button></div>`, (fd, f, sub) => openEditor(null, { type: sub?.value || 'izvodac' }));

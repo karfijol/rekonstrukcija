@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.2.1",
   "date": "2026-12-16",
-  "changes": "Tražilica na početnom ekranu: pretražuje cijelu aplikaciju i sve dokumente, a rezultat otvara dokument na mjestu s označenim pojmom."
+  "changes": "Ispravak: rezultati pretrage otvaraju dokument i dok pretraga još traje. Nakon povezivanja s GitHubom početni ekran se sam osvježi."
 }
