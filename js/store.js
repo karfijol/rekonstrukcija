@@ -39,8 +39,12 @@ export function merge(a, b) {
     }
     out[c] = [...m.values()].filter((x) => !(out.deleted[x.id] && out.deleted[x.id] >= (x.u || 0)));
   }
-  const newer = (a.settingsU || 0) >= (b.settingsU || 0) ? a : b;
-  out.settings = { ...emptyData().settings, ...(newer.settings || {}) }; out.settingsU = newer.settingsU || 0;
+  // postavke: novije pobjeđuju; prazna polja dopunjuju se iz druge verzije (npr. novi uređaj bez podataka)
+  const [hi, lo] = (a.settingsU || 0) >= (b.settingsU || 0) ? [a, b] : [b, a];
+  const filled = (x) => x !== '' && x != null && !(Array.isArray(x) && !x.length);
+  const st = { ...emptyData().settings, ...(lo.settings || {}) };
+  for (const [k, v] of Object.entries(hi.settings || {})) if (filled(v) || (hi.settingsU || 0) > (lo.settingsU || 0)) st[k] = v;
+  out.settings = st; out.settingsU = Math.max(a.settingsU || 0, b.settingsU || 0);
   out.grps = { ...(b.grps || {}), ...(a.grps || {}) };
   return out;
 }
