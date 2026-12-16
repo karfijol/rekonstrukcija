@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="hr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rekonstrukcija kuće</title>
+<meta name="theme-color" content="#16181c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rekonstrukcija">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="styles.css">
+<script>try{const t=localStorage.getItem('rekonstrukcija-tema')||'auto';document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t}catch(e){}</script>
+<script src="vendor/xlsx.full.min.js" defer></script>
+<script src="vendor/mammoth.browser.min.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><span class="logo">🏗️</span><div><b>Rekonstrukcija</b><small id="brandSub">kuće</small></div></div>
+    <nav id="nav">
+      <a href="#pregled"><span>📊</span>Pregled</a>
+      <a href="#ponude"><span>📥</span>Ponude</a>
+      <a href="#usporedba"><span>⚖️</span>Usporedba</a>
+      <a href="#troskovnik"><span>📋</span>Troškovnik</a>
+      <a href="#materijal"><span>🧱</span>Materijal</a>
+      <a href="#faze"><span>🗓️</span>Faze</a>
+      <a href="#troskovi"><span>💶</span>Troškovi</a>
+      <a href="#kontakti"><span>👷</span>Kontakti</a>
+      <a href="#postavke"><span>⚙️</span>Postavke</a>
+    </nav>
+    <div class="sync" id="syncState">Podaci: samo na ovom uređaju</div>
+    <div class="app-ver" id="appVer"></div>
+  </aside>
+
+  <main id="main">
+    <section class="view" id="v-pregled"></section>
+    <section class="view" id="v-ponude"></section>
+    <section class="view" id="v-uredi"></section>
+    <section class="view" id="v-usporedba"></section>
+    <section class="view" id="v-troskovnik"></section>
+    <section class="view" id="v-materijal"></section>
+    <section class="view" id="v-faze"></section>
+    <section class="view" id="v-troskovi"></section>
+    <section class="view" id="v-kontakti"></section>
+    <section class="view" id="v-postavke"></section>
+  </main>
+</div>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

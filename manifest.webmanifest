@@ -1,0 +1,29 @@
+{
+  "name": "Rekonstrukcija kuće",
+  "short_name": "Rekonstrukcija",
+  "description": "Faze, ponude izvođača i trgovina, materijal i troškovi rekonstrukcije kuće",
+  "lang": "hr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#16181c",
+  "theme_color": "#16181c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Nova ponuda", "short_name": "Ponuda", "url": "./#ponude", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Usporedba ponuda", "short_name": "Usporedba", "url": "./#usporedba", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "./share",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "files": [{ "name": "ponuda", "accept": ["application/pdf", ".pdf", ".doc", ".docx", ".xls", ".xlsx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "image/*"] }]
+    }
+  }
+}
