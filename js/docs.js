@@ -94,7 +94,7 @@ async function showDocx(dlg, file, link) {
   dom.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => { if (/^on/i.test(a.name) || (a.name === 'href' && !/^https?:/i.test(a.value))) el.removeAttribute(a.name); }));
   body.innerHTML = `<div class="dv-doc">${dom.body.innerHTML}</div>`;
   $('#dvNav', dlg).innerHTML = '';
-  const fk = searchTokens(link.find); const q = fk.length > 0; let first = null, n = 0;
+  const fk = searchTokens(link.term || link.find); const q = fk.length > 0; let first = null, n = 0;
   if (q) $$('.dv-doc tr, .dv-doc p, .dv-doc li', body).forEach((el) => { if (el.closest('.hit') || el.querySelector('tr')) return; if (matchTokens(el.textContent, fk)) { el.classList.add('hit'); n++; first = first || el; } });
   if (link.term) $$('.hit', body).forEach((el) => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
@@ -103,6 +103,8 @@ async function showDocx(dlg, file, link) {
   });
   $('#dvInfo', dlg).textContent = q ? (n ? `„${link.term || link.find}” pronađeno` : `„${link.find}” nije pronađeno`) : '';
   if (first) setTimeout(() => first.scrollIntoView({ block: 'center' }), 50);
+  const hitEls = $$('.dv-doc .hit', body);
+  if (hitEls.length > 1) hitNav(dlg, hitEls.length, (i) => { hitEls.forEach((x) => x.classList.remove('cur')); hitEls[i].classList.add('cur'); hitEls[i].scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 'Mjesto');
 }
 
 // ---------- pretraga svih dokumenata ----------
@@ -147,7 +149,8 @@ export function searchDialog(term = '') {
   const go = async () => {
     const res = $('#dsRes', dlg); res.innerHTML = '<p class="muted">Tražim kroz sve dokumente i ponude…</p>'; const hits = [];
     const n = await searchDocs($('#dsQ', dlg).value, (h) => hits.push(h));
-    res.innerHTML = n ? `<p class="muted">${n} pogodaka</p>` + hits.slice(0, 80).map((h, i) => `<div class="rec" style="cursor:pointer" data-hit="${i}"><b>${esc(h.name)}</b><span class="src">${h.loc.page ? 'stranica ' + h.loc.page : h.loc.row ? 'red ' + h.loc.row : ''}</span><span>${h.snipHtml}</span></div>`).join('') : '<p class="muted">Nema pogodaka.</p>';
+    const first = {}, cnt = {}; hits.forEach((h, i) => { if (!(h.name in first)) first[h.name] = i; cnt[h.name] = (cnt[h.name] || 0) + 1; });
+    res.innerHTML = n ? Object.entries(first).map(([name, i]) => `<div class="rec" style="cursor:pointer" data-hit="${i}"><b>${esc(name)}</b><span class="src">${cnt[name] === 1 ? '1 mjesto' : cnt[name] + ' mjesta'}</span><span>${hits[i].snipHtml}</span></div>`).join('') : '<p class="muted">Nema pogodaka.</p>';
     $$('[data-hit]', res).forEach((el) => el.onclick = () => openDocAt(hits[+el.dataset.hit].link));
   };
   $('#dsGo', dlg).onclick = go; $('#dsQ', dlg).onkeydown = (e) => { if (e.key === 'Enter') go(); };
@@ -155,6 +158,17 @@ export function searchDialog(term = '') {
   if (term) go();
 }
 
+// gumbi za skakanje između pogodaka (zajednički za PDF, Excel i Word)
+function hitNav(dlg, count, go, label) {
+  if (count < 1) return;
+  const box = document.createElement('span'); box.className = 'dv-hits';
+  box.innerHTML = `<button class="btn sm ghost icon-only" data-h="-1" aria-label="Prethodni pogodak">${icon('left')}</button><span class="small" data-hc></span><button class="btn sm ghost icon-only" data-h="1" aria-label="Sljedeći pogodak">${icon('right')}</button>`;
+  $('#dvNav', dlg).prepend(box);
+  let cur = 0;
+  const set = (i) => { cur = (i + count) % count; box.querySelector('[data-hc]').textContent = `${label} ${cur + 1}/${count}`; go(cur); };
+  box.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => set(cur + +b.dataset.h));
+  return set;
+}
 async function showPdf(dlg, file, link) {
   const lib = await getPdf();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), useSystemFonts: true }).promise;
@@ -165,8 +179,8 @@ async function showPdf(dlg, file, link) {
   let page = link.page && (!hits.length || hits.includes(link.page)) ? link.page : hits[0] || link.page || 1;
   let zoom = 1;
   V.page = page;
-  const info = () => { $('#dvInfo', dlg).textContent = `Stranica ${page} od ${pdf.numPages}` + (want ? (hits.length ? ` · „${link.term || link.find}” na str. ${hits.join(', ')}` : ` · „${link.term || link.find}” nije pronađeno`) : ''); };
-  $('#dvNav', dlg).innerHTML = `<button class="btn sm ghost icon-only" id="dvPrev" aria-label="Prethodna stranica">${icon('left')}</button><button class="btn sm ghost icon-only" id="dvNext" aria-label="Sljedeća stranica">${icon('right')}</button><button class="btn sm ghost icon-only" id="dvZo" aria-label="Umanji">${icon('zout')}</button><button class="btn sm ghost icon-only" id="dvZi" aria-label="Povećaj">${icon('zin')}</button>`;
+  const info = () => { $('#dvInfo', dlg).textContent = `Stranica ${page} od ${pdf.numPages}` + (want ? (hits.length ? ` · „${link.term || link.find}” na ${hits.length === 1 ? 'str. ' + hits[0] : hits.length + ' stranica: ' + hits.join(', ')}` : ` · „${link.term || link.find}” nije pronađeno`) : ''); };
+  $('#dvNav', dlg).innerHTML = `<span class="dv-pg"><button class="btn sm ghost icon-only" id="dvPrev" aria-label="Prethodna stranica" title="Prethodna stranica">${icon('left')}</button><span class="small">str.</span><button class="btn sm ghost icon-only" id="dvNext" aria-label="Sljedeća stranica" title="Sljedeća stranica">${icon('right')}</button></span><button class="btn sm ghost icon-only" id="dvZo" aria-label="Umanji">${icon('zout')}</button><button class="btn sm ghost icon-only" id="dvZi" aria-label="Povećaj">${icon('zin')}</button>`;
   const render = async () => {
     V.page = page; info();
     const pg = await pdf.getPage(page);
@@ -199,6 +213,7 @@ async function showPdf(dlg, file, link) {
   $('#dvNext', dlg).onclick = () => { if (page < pdf.numPages) { page++; render(); } };
   $('#dvZi', dlg).onclick = () => { zoom = Math.min(4, zoom * 1.4); render(); };
   $('#dvZo', dlg).onclick = () => { zoom = Math.max(0.5, zoom / 1.4); render(); };
+  if (hits.length > 1) { const set = hitNav(dlg, hits.length, (i) => { page = hits[i]; render(); }, 'Mjesto'); const k = hits.indexOf(page); if (set) { $('[data-hc]', dlg).textContent = `Mjesto ${(k > -1 ? k : 0) + 1}/${hits.length}`; const nav = $('.dv-hits', dlg); nav.querySelectorAll('[data-h]').forEach((b) => b.onclick = () => { const j = Math.max(0, hits.indexOf(page)); set(j + +b.dataset.h); }); } }
   await render();
 }
 
@@ -219,15 +234,18 @@ function showXlsx(dlg, buf, link) {
   let target = link.row || 0;
   if (!target && link.find) { const tk = searchTokens(link.find); const i = rows.findIndex((r) => matchTokens(r.join(' '), tk)); if (i > -1) target = i + 1; }
   const mk = searchTokens(link.term || (link.row ? '' : link.find));
-  $('#dvInfo', dlg).textContent = `${best.n}${target ? ` · red ${target}` : ''}`;
+  const hitRows = mk.length ? rows.map((r, i) => (matchTokens(r.join(' '), mk) ? i + 1 : 0)).filter(Boolean) : [];
+  if (!target && hitRows.length) target = hitRows[0];
+  $('#dvInfo', dlg).textContent = `${best.n}${hitRows.length > 1 ? ` · „${link.term}” u ${hitRows.length} redaka` : target ? ` · red ${target}` : ''}`;
   $('#dvNav', dlg).innerHTML = '';
   const from = 0, to = rows.length;
-  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${markTokens(r[c] ?? '', mk)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target || hitRows.includes(n) ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${markTokens(r[c] ?? '', mk)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   if (target) {
     // red s cijenom je često ispod dugog opisa: označi i opis iznad (do prethodnog retka s jedinicom mjere)
     for (let n = target - 1; n > 0 && n > target - 12; n--) { const r = rows[n - 1] || []; if (String(r[2] || '').trim() || /UKUPNO/i.test(String(r[1] || ''))) break; $('#dvr' + n, dlg)?.classList.add('ctx'); if (String(r[0] || '').trim()) break; }
     setTimeout(() => $('#dvr' + target, dlg)?.scrollIntoView({ block: 'center' }), 50);
   }
+  if (hitRows.length > 1) { const set = hitNav(dlg, hitRows.length, (i) => { $$('.dv-x tr.cur', dlg).forEach((x) => x.classList.remove('cur')); const tr = $('#dvr' + hitRows[i], dlg); tr?.classList.add('cur'); tr?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 'Mjesto'); setTimeout(() => set?.(Math.max(0, hitRows.indexOf(target))), 60); }
 }
 
 // ---------- povezivanje dokumenta sa stavkom ----------

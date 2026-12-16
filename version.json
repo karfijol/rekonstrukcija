@@ -1,5 +1,5 @@
 {
-  "version": "1.2.2",
+  "version": "1.2.3",
   "date": "2026-12-16",
-  "changes": "Tražilica traži sve upisane riječi bilo kojim redom i ne razlikuje ×/x, razmake u dimenzijama ni kvačice (npr. „Podrožnica 200×280” nađe „podroznica C24 200 x 280”). Klik na napomenu vodi do nje."
+  "changes": "Pretraga: svaki dokument je u rezultatima samo jednom (s brojem mjesta). U dokumentu su označena sva mjesta, a gumbima se skače s jednog na drugo."
 }

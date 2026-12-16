@@ -83,7 +83,16 @@ export const safeName = (s) => String(s || 'datoteka').normalize('NFD').replace(
 export const nrmS = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
   .replace(/[×✕]/g, ' x ').replace(/(\d)\s*[x*]\s*(?=\d)/g, '$1x').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ').trim();
 export const searchTokens = (term) => nrmS(term).split(' ').filter((t) => t.length > 0);
-export const matchTokens = (text, toks) => { const c = nrmS(text).replace(/ /g, ''); return toks.length > 0 && toks.every((t) => c.includes(t)); };
+// sve riječi moraju biti blizu jedna drugoj (unutar ~60 znakova), da „HEA 240” ne nađe „HEA 200 … 240,5”
+export function matchTokens(text, toks, win = 60) {
+  if (!toks.length) return false;
+  const c = nrmS(text).replace(/ /g, '');
+  if (!toks.every((t) => c.includes(t))) return false;
+  if (toks.length === 1 || c.includes(toks.join(''))) return true;
+  const occ = (t) => { const r = []; let i = -1; while ((i = c.indexOf(t, i + 1)) > -1) r.push(i); return r; };
+  const [f, ...rest] = toks; const restOcc = rest.map(occ);
+  return occ(f).some((p) => restOcc.every((list) => list.some((q) => Math.abs(q - p) <= win)));
+}
 // regularni izraz koji u izvornom tekstu nalazi riječ bez obzira na kvačice, × i razmake
 const CH = { c: '[cčćCČĆ]', s: '[sšSŠ]', z: '[zžZŽ]', d: '[dđDĐ]' };
 export function tokenRegex(tok) {

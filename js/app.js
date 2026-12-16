@@ -116,6 +116,7 @@ function searchApp(term) {
   (d.settings.napomene || []).forEach((n, i) => { if (has(n)) out.push({ g: 'Napomene', title: 'Na što paziti', text: n, open: () => showNote(i) }); });
   return out;
 }
+const plDok = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'dokument' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'dokumenta' : 'dokumenata');
 function showNote(i) {
   if (view !== 'pregled') location.hash = '#pregled';
   setTimeout(() => { const li = $$('#napomene li')[i]; if (!li) return; li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 2500); }, 100);
@@ -138,15 +139,20 @@ async function globalSearch(el) {
   const addHit = (h) => {
     if (run !== gRun) return;
     const i = docHits.push(h) - 1;
+    // jedan rezultat po dokumentu; u dokumentu se označe sva mjesta i može se skakati između njih
     let g = grpEl[h.name];
-    if (!g) { docsEl.insertAdjacentHTML('beforeend', `<div class="gs-grp"><div class="gs-g">${icon('file')} ${esc(h.name)} <span class="muted" data-n>0</span></div><div data-list></div></div>`); g = grpEl[h.name] = { el: docsEl.lastElementChild, n: 0 }; }
-    g.n++; g.el.querySelector('[data-n]').textContent = g.n;
-    if (g.n <= 10) g.el.querySelector('[data-list]').insertAdjacentHTML('beforeend', `<button type="button" class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${h.snipHtml}</span></button>`);
+    if (!g) {
+      if (!docsEl.querySelector('.gs-g')) docsEl.insertAdjacentHTML('beforeend', `<div class="gs-g">${icon('file')} Dokumenti <span class="muted" data-dn></span></div>`);
+      docsEl.insertAdjacentHTML('beforeend', `<button type="button" class="gs-r" data-d="${i}"><b>${esc(h.name)} <span class="tag" data-n>1 mjesto</span></b><span>${h.snipHtml}</span></button>`);
+      g = grpEl[h.name] = { el: docsEl.lastElementChild, n: 0 };
+      docsEl.querySelector('[data-dn]').textContent = Object.keys(grpEl).length;
+    }
+    g.n++; g.el.querySelector('[data-n]').textContent = g.n === 1 ? '1 mjesto' : `${g.n} mjesta`;
   };
   const status = (t) => { if (run === gRun) { const s = $('#gsStatus', box); if (s) s.innerHTML = t; } };
   await searchDocs(term, addHit, (i, n, name) => status(`Pretražujem dokumente ${i}/${n}: ${esc(name)}`));
   if (run !== gRun) return;
-  status(`Pretraga završena: ${app.length} u aplikaciji, ${docHits.length} mjesta u dokumentima.`);
+  status(`Pretraga završena: ${app.length} u aplikaciji, ${Object.keys(grpEl).length} ${plDok(Object.keys(grpEl).length)}.`);
   if (!app.length && !docHits.length) docsEl.innerHTML = '<div class="empty">Pojam nije pronađen ni u aplikaciji ni u dokumentima.</div>';
 }
 function askNew() {
