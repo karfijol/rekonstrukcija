@@ -1,6 +1,6 @@
 // Projektna dokumentacija: popis, učitavanje i pregled na mjestu stavke.
 // PDF se prikazuje na stranici gdje piše traženi tekst (označen žuto), Excel na retku stavke.
-import { $, $$, esc, uid, toast, openDialog, safeName, fd } from './util.js';
+import { $, $$, esc, uid, toast, openDialog, safeName, fd, nrmS, searchTokens, matchTokens, markTokens, snippetTokens } from './util.js';
 import { S, upsert, remove } from './state.js';
 import { getGithubCfg, fileLocalPut, fileLocalGet, fileUpload, fileDownload, pushDocIndex } from './store.js';
 import { getPdf, kind } from './import.js';
@@ -94,11 +94,12 @@ async function showDocx(dlg, file, link) {
   dom.querySelectorAll('*').forEach((el) => [...el.attributes].forEach((a) => { if (/^on/i.test(a.name) || (a.name === 'href' && !/^https?:/i.test(a.value))) el.removeAttribute(a.name); }));
   body.innerHTML = `<div class="dv-doc">${dom.body.innerHTML}</div>`;
   $('#dvNav', dlg).innerHTML = '';
-  const q = norm(link.find).replace(/\s/g, ''); let first = null, n = 0;
-  if (q) $$('.dv-doc tr, .dv-doc p, .dv-doc li', body).forEach((el) => { if (el.closest('.hit') || el.querySelector('tr')) return; if (norm(el.textContent).replace(/\s/g, '').includes(q)) { el.classList.add('hit'); n++; first = first || el; } });
+  const fk = searchTokens(link.find); const q = fk.length > 0; let first = null, n = 0;
+  if (q) $$('.dv-doc tr, .dv-doc p, .dv-doc li', body).forEach((el) => { if (el.closest('.hit') || el.querySelector('tr')) return; if (matchTokens(el.textContent, fk)) { el.classList.add('hit'); n++; first = first || el; } });
   if (link.term) $$('.hit', body).forEach((el) => {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
-    nodes.forEach((tn) => { if (norm(tn.data).includes(norm(link.term).trim())) { const span = document.createElement('span'); span.innerHTML = markHtml(tn.data, link.term); tn.replaceWith(span); } });
+    const tk = searchTokens(link.term);
+    nodes.forEach((tn) => { const h = markTokens(tn.data, tk); if (h.includes('<mark>')) { const span = document.createElement('span'); span.innerHTML = h; tn.replaceWith(span); } });
   });
   $('#dvInfo', dlg).textContent = q ? (n ? `„${link.term || link.find}” pronađeno` : `„${link.find}” nije pronađeno`) : '';
   if (first) setTimeout(() => first.scrollIntoView({ block: 'center' }), 50);
@@ -124,16 +125,13 @@ export function allSources() {
   return [...docs, ...files];
 }
 export async function searchDocs(term, onHit, onProgress) {
-  const q = norm(term).replace(/\s/g, ''); if (q.length < 2) return 0; let n = 0;
+  const toks = searchTokens(term); if (toks.join('').length < 2) return 0; let n = 0;
   const all = allSources();
   for (const [si, s] of all.entries()) {
     onProgress?.(si + 1, all.length, s.name);
     for (const t of await textsOf(s.link)) {
-      const nt = norm(t.text); const at = nt.replace(/\s/g, '').indexOf(q); if (at < 0) continue;
-      const flat = t.text.replace(/\s+/g, ' '); const nf = norm(flat);
-      let idx = nf.indexOf(norm(term)); if (idx < 0) idx = Math.max(0, nf.indexOf(norm(term).split(' ')[0]));
-      const snip = (idx > 50 ? '…' : '') + flat.slice(Math.max(0, idx - 50), idx + 130) + (flat.length > idx + 130 ? '…' : '');
-      onHit({ ...s, link: { ...s.link, ...t.loc, find: t.loc.find ? t.loc.find : term, term }, loc: t.loc, snip }); n++;
+      if (!matchTokens(t.text, toks)) continue;
+      onHit({ ...s, link: { ...s.link, ...t.loc, find: t.loc.find ? t.loc.find : term, term }, loc: t.loc, snipHtml: snippetTokens(t.text, toks) }); n++;
     }
   }
   return n;
@@ -149,7 +147,7 @@ export function searchDialog(term = '') {
   const go = async () => {
     const res = $('#dsRes', dlg); res.innerHTML = '<p class="muted">Tražim kroz sve dokumente i ponude…</p>'; const hits = [];
     const n = await searchDocs($('#dsQ', dlg).value, (h) => hits.push(h));
-    res.innerHTML = n ? `<p class="muted">${n} pogodaka</p>` + hits.slice(0, 80).map((h, i) => `<div class="rec" style="cursor:pointer" data-hit="${i}"><b>${esc(h.name)}</b><span class="src">${h.loc.page ? 'stranica ' + h.loc.page : h.loc.row ? 'red ' + h.loc.row : ''}</span><span>${esc(h.snip)}</span></div>`).join('') : '<p class="muted">Nema pogodaka.</p>';
+    res.innerHTML = n ? `<p class="muted">${n} pogodaka</p>` + hits.slice(0, 80).map((h, i) => `<div class="rec" style="cursor:pointer" data-hit="${i}"><b>${esc(h.name)}</b><span class="src">${h.loc.page ? 'stranica ' + h.loc.page : h.loc.row ? 'red ' + h.loc.row : ''}</span><span>${h.snipHtml}</span></div>`).join('') : '<p class="muted">Nema pogodaka.</p>';
     $$('[data-hit]', res).forEach((el) => el.onclick = () => openDocAt(hits[+el.dataset.hit].link));
   };
   $('#dsGo', dlg).onclick = go; $('#dsQ', dlg).onkeydown = (e) => { if (e.key === 'Enter') go(); };
@@ -160,10 +158,10 @@ export function searchDialog(term = '') {
 async function showPdf(dlg, file, link) {
   const lib = await getPdf();
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), useSystemFonts: true }).promise;
-  const want = norm(link.term || link.find);
-  // stranice na kojima piše traženi tekst
+  const toks = searchTokens(link.term || link.find); const want = toks.length > 0;
+  // stranice na kojima pišu sve tražene riječi
   let hits = [];
-  if (want) for (let p = 1; p <= pdf.numPages; p++) { const tc = await (await pdf.getPage(p)).getTextContent(); if (norm(tc.items.map((i) => i.str).join(' ')).replace(/\s/g, '').includes(want.replace(/\s/g, ''))) hits.push(p); }
+  if (want) for (let p = 1; p <= pdf.numPages; p++) { const tc = await (await pdf.getPage(p)).getTextContent(); if (matchTokens(tc.items.map((i) => i.str).join(' '), toks)) hits.push(p); }
   let page = link.page && (!hits.length || hits.includes(link.page)) ? link.page : hits[0] || link.page || 1;
   let zoom = 1;
   V.page = page;
@@ -184,9 +182,9 @@ async function showPdf(dlg, file, link) {
       const tc = await pg.getTextContent();
       // spoji tekst stranice i označi dijelove koji pripadaju traženom izrazu
       let s = '', map = [];
-      tc.items.forEach((it, i) => { const t = norm(it.str).replace(/\s/g, ''); for (const ch of t) { s += ch; map.push(i); } });
-      const q = want.replace(/\s/g, ''); const mark = new Set(); let from = 0, at;
-      while ((at = s.indexOf(q, from)) > -1) { for (let j = at; j < at + q.length; j++) mark.add(map[j]); from = at + q.length; }
+      tc.items.forEach((it, i) => { const t = nrmS(it.str).replace(/ /g, ''); for (const ch of t) { s += ch; map.push(i); } });
+      const mark = new Set();
+      for (const q of toks) { let from = 0, at; while ((at = s.indexOf(q, from)) > -1) { for (let j = at; j < at + q.length; j++) mark.add(map[j]); from = at + q.length; } }
       for (const i of mark) {
         const it = tc.items[i]; const tr = lib.Util.transform(vp.transform, it.transform);
         const h = Math.hypot(tr[2], tr[3]); const x = tr[4], y = tr[5] - h; const wd = it.width * scale;
@@ -219,11 +217,12 @@ function showXlsx(dlg, buf, link) {
   for (const n of wb.SheetNames) { const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '', blankrows: true }); if (!best || rows.length > best.rows.length) best = { n, rows }; }
   const rows = best.rows; const cols = Math.min(8, Math.max(...rows.slice(0, 300).map((r) => r.length), 1));
   let target = link.row || 0;
-  if (!target && link.find) { const q = norm(link.find); const i = rows.findIndex((r) => norm(r.join(' ')).includes(q)); if (i > -1) target = i + 1; }
+  if (!target && link.find) { const tk = searchTokens(link.find); const i = rows.findIndex((r) => matchTokens(r.join(' '), tk)); if (i > -1) target = i + 1; }
+  const mk = searchTokens(link.term || (link.row ? '' : link.find));
   $('#dvInfo', dlg).textContent = `${best.n}${target ? ` · red ${target}` : ''}`;
   $('#dvNav', dlg).innerHTML = '';
   const from = 0, to = rows.length;
-  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${markHtml(r[c] ?? '', link.term || (link.row ? '' : link.find))}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
+  $('#dvBody', dlg).innerHTML = `<table class="dv-x"><tbody>${rows.slice(from, to).map((r, i) => { const n = from + i + 1; return `<tr id="dvr${n}" class="${n === target ? 'hit' : ''}"><th>${n}</th>${Array.from({ length: cols }, (_, c) => `<td>${markTokens(r[c] ?? '', mk)}</td>`).join('')}</tr>`; }).join('')}</tbody></table>`;
   if (target) {
     // red s cijenom je često ispod dugog opisa: označi i opis iznad (do prethodnog retka s jedinicom mjere)
     for (let n = target - 1; n > 0 && n > target - 12; n--) { const r = rows[n - 1] || []; if (String(r[2] || '').trim() || /UKUPNO/i.test(String(r[1] || ''))) break; $('#dvr' + n, dlg)?.classList.add('ctx'); if (String(r[0] || '').trim()) break; }

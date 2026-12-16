@@ -160,6 +160,7 @@ pre.text{white-space:pre-wrap;font-size:12px;max-height:420px;overflow:auto;back
 .gs-r{display:grid;gap:2px;width:100%;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:12px;padding:9px 12px;margin-bottom:6px;cursor:pointer;font-size:13px;color:var(--fg)}
 .gs-r:hover{border-color:var(--yel2);background:color-mix(in srgb,var(--yel) 6%,var(--panel))}
 .gs-r span{color:var(--muted)}
+li.flash{background:color-mix(in srgb,var(--yel) 40%,transparent);border-radius:6px;transition:background .4s}
 mark{background:color-mix(in srgb,var(--yel) 55%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 .contacts{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .contact{display:grid;gap:8px;margin:0}

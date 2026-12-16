@@ -1,5 +1,5 @@
 // Rekonstrukcija kuće – glavna logika: navigacija, pregled, faze, troškovi, kontakti, postavke.
-import { $, $$, esc, eur, eur2, qty, pct, fd, ds, pd, today, uid, DAY, toast, openDialog, download, parseNum } from './util.js';
+import { $, $$, esc, eur, eur2, qty, pct, fd, ds, pd, today, uid, DAY, toast, openDialog, download, parseNum, searchTokens, matchTokens, markTokens, snippetTokens } from './util.js';
 import { S, onChange, save, upsert, remove, setSettings, replaceAll, syncPull, syncPush, syncState } from './state.js';
 import { getGithubCfg, setGithubCfg, pullGithub, merge, emptyData } from './store.js';
 import { getClaudeCfg, setClaudeCfg, testClaude } from './import.js';
@@ -88,7 +88,7 @@ function renderPregled(el) {
    ${recs.length ? `<table class="stack"><thead><tr><th>Skupina radova</th><th>Najpovoljnije</th><th class="n">Iznos</th><th class="n">Prema referenci</th></tr></thead><tbody>${recs.map((s) => `<tr><td>${esc(secLabel(s.sec))}</td><td>${!s.ids.length ? 'radim sam' : s.best ? esc(s.best.offer.supplier + (s.best.offer.variant === 'R' ? ' · samo rad + moj materijal' : ' · rad + materijal')) : '<span class="warn small">nijedna ponuda nije potpuna</span>'}${s.ids.length && s.selfIds.length ? ` · ${s.selfIds.length} stavki radim sam` : ''}</td><td class="n">${s.settled ? eur(s.planned) : ''}</td><td class="n ${s.settled && s.planned <= s.ref ? 'good' : 'bad'}">${s.settled ? pct((s.planned / s.ref - 1) * 100) : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Kad unesete ponude izvođača, ovdje će pisati tko je najpovoljniji za svaku skupinu radova.</div>'}</div>
   <div class="card"><h2>Proračun po fazama</h2><p class="muted small">Siva traka: plan iz troškovnika s PDV-om (+ stavke izvan troškovnika). Crvena: plaćeno i ugovoreno.</p>
    ${ph.map((p) => { const b = phaseBudget(ctx, p), s = spent((c) => c.phase === p.id); return `<div class="rowbar"><span>${esc(p.n + '. ' + p.name)}</span><div class="track"><i class="plan" style="width:${b / max * 100}%"></i><i class="real ${s > b ? 'over' : ''}" style="width:${s / max * 100}%"></i></div><span class="muted small nowrap">${eur(s)} / ${eur(b)}</span></div>`; }).join('')}</div>
-  ${(D().settings.napomene || []).length ? `<div class="card"><h2>Na što paziti</h2><ul style="margin:0;padding-left:20px;display:grid;gap:8px">${D().settings.napomene.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}`;
+  ${(D().settings.napomene || []).length ? `<div class="card" id="napomene"><h2>Na što paziti</h2><ul style="margin:0;padding-left:20px;display:grid;gap:8px">${D().settings.napomene.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}`;
   $('#pNew', el).onclick = () => askNew();
   const q = $('#gQ', el);
   q.onfocus = () => { if (!warmed) { warmed = true; warmDocs(); } };
@@ -100,16 +100,9 @@ function renderPregled(el) {
 // ---------------- tražilica ----------------
 let gTerm = '', gT, warmed = false, gRun = 0;
 const nrm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/\s+/g, ' ');
-// isječak teksta oko pojma, s označenim pojmom
-function snippet(text, term) {
-  const flat = String(text ?? '').replace(/\s+/g, ' '); const nf = nrm(flat); const nt = nrm(term).trim();
-  let i = nf.indexOf(nt); if (i < 0) return esc(flat.slice(0, 140));
-  const a = Math.max(0, i - 50), z = Math.min(flat.length, i + nt.length + 90);
-  return (a ? '…' : '') + esc(flat.slice(a, i)) + '<mark>' + esc(flat.slice(i, i + nt.length)) + '</mark>' + esc(flat.slice(i + nt.length, z)) + (z < flat.length ? '…' : '');
-}
 function searchApp(term) {
-  const t = nrm(term).trim(); if (t.length < 2) return [];
-  const has = (...v) => nrm(v.join(' ')).includes(t);
+  const toks = searchTokens(term); if (toks.join('').length < 2) return [];
+  const has = (...v) => matchTokens(v.join(' '), toks);
   const out = []; const d = D();
   const ph = (id) => d.phases.find((p) => p.id === id);
   for (const it of d.items) if (has(it.rb, it.opis, it.sub, it.jm)) out.push({ g: 'Troškovnik', title: `${it.rb} ${itemTitle(it)}`, text: it.opis + ' ' + it.sub, open: () => editItem(it.id) });
@@ -120,18 +113,22 @@ function searchApp(term) {
   for (const c of d.costs) if (has(c.desc, c.supplier, c.note, c.cat)) out.push({ g: 'Troškovi', title: `${c.desc} · ${eur2(c.amount)}`, text: [c.desc, c.supplier, c.note].join(' · '), open: () => editCost(c.id) });
   for (const c of d.contacts) if (has(c.name, c.role, c.phone, c.email, c.note)) out.push({ g: 'Kontakti', title: c.name || c.role, text: [c.role, c.phone, c.email, c.note].join(' · '), open: () => editContact(c.id) });
   for (const p of d.phases) if (has(p.name, p.note)) out.push({ g: 'Faze', title: `${p.n}. ${p.name}`, text: p.name + ' ' + (p.note || ''), open: () => editPhase(p.id) });
-  (d.settings.napomene || []).forEach((n) => { if (has(n)) out.push({ g: 'Napomene', title: 'Na što paziti', text: n, open: () => {} }); });
+  (d.settings.napomene || []).forEach((n, i) => { if (has(n)) out.push({ g: 'Napomene', title: 'Na što paziti', text: n, open: () => showNote(i) }); });
   return out;
+}
+function showNote(i) {
+  if (view !== 'pregled') location.hash = '#pregled';
+  setTimeout(() => { const li = $$('#napomene li')[i]; if (!li) return; li.scrollIntoView({ behavior: 'smooth', block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 2500); }, 100);
 }
 async function globalSearch(el) {
   const box = $('#gRes', el); if (!box) return;
   const term = gTerm.trim(); const run = ++gRun;
-  if (nrm(term).length < 2) { box.innerHTML = ''; return; }
-  const app = searchApp(term); const docHits = [];
+  if (searchTokens(term).join('').length < 2) { box.innerHTML = ''; return; }
+  const app = searchApp(term); const docHits = []; const toks = searchTokens(term);
   // rezultati se samo dodaju (ne crtaju ponovno), da klik na rezultat radi i dok pretraga još traje
   const groups = {}; app.forEach((r, i) => (groups[r.g] = groups[r.g] || []).push(i));
   box.innerHTML = `<div class="gs-head small muted" id="gsStatus">Pretražujem dokumente…</div>
-   ${Object.entries(groups).map(([g, ix]) => `<div class="gs-grp"><div class="gs-g">${esc(g)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 12).map((i) => `<button type="button" class="gs-r" data-a="${i}"><b>${snippet(app[i].title, term)}</b><span>${snippet(app[i].text, term)}</span></button>`).join('')}${ix.length > 12 ? `<div class="src">… i još ${ix.length - 12}</div>` : ''}</div>`).join('')}
+   ${Object.entries(groups).map(([g, ix]) => `<div class="gs-grp"><div class="gs-g">${esc(g)} <span class="muted">${ix.length}</span></div>${ix.slice(0, 12).map((i) => `<button type="button" class="gs-r" data-a="${i}"><b>${markTokens(app[i].title, toks)}</b><span>${snippetTokens(app[i].text, toks)}</span></button>`).join('')}${ix.length > 12 ? `<div class="src">… i još ${ix.length - 12}</div>` : ''}</div>`).join('')}
    <div id="gsDocs"></div>`;
   box.onclick = (e) => {
     const a = e.target.closest('[data-a]'); if (a) { app[+a.dataset.a].open(); return; }
@@ -144,7 +141,7 @@ async function globalSearch(el) {
     let g = grpEl[h.name];
     if (!g) { docsEl.insertAdjacentHTML('beforeend', `<div class="gs-grp"><div class="gs-g">${icon('file')} ${esc(h.name)} <span class="muted" data-n>0</span></div><div data-list></div></div>`); g = grpEl[h.name] = { el: docsEl.lastElementChild, n: 0 }; }
     g.n++; g.el.querySelector('[data-n]').textContent = g.n;
-    if (g.n <= 10) g.el.querySelector('[data-list]').insertAdjacentHTML('beforeend', `<button type="button" class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${snippet(h.snip, term)}</span></button>`);
+    if (g.n <= 10) g.el.querySelector('[data-list]').insertAdjacentHTML('beforeend', `<button type="button" class="gs-r" data-d="${i}"><b>${h.loc.page ? 'Stranica ' + h.loc.page : h.loc.row ? 'Red ' + h.loc.row : 'Odlomak'}</b><span>${h.snipHtml}</span></button>`);
   };
   const status = (t) => { if (run === gRun) { const s = $('#gsStatus', box); if (s) s.innerHTML = t; } };
   await searchDocs(term, addHit, (i, n, name) => status(`Pretražujem dokumente ${i}/${n}: ${esc(name)}`));

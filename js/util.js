@@ -78,3 +78,41 @@ export function download(name, blob) {
 }
 
 export const safeName = (s) => String(s || 'datoteka').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^\w.\- ]+/g, '').replace(/\s+/g, '-').slice(0, 80);
+
+// ---------- pretraga: riječi bilo kojim redom, bez obzira na kvačice, × i razmake u dimenzijama ----------
+export const nrmS = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
+  .replace(/[×✕]/g, ' x ').replace(/(\d)\s*[x*]\s*(?=\d)/g, '$1x').replace(/(\d),(?=\d)/g, '$1.').replace(/\s+/g, ' ').trim();
+export const searchTokens = (term) => nrmS(term).split(' ').filter((t) => t.length > 0);
+export const matchTokens = (text, toks) => { const c = nrmS(text).replace(/ /g, ''); return toks.length > 0 && toks.every((t) => c.includes(t)); };
+// regularni izraz koji u izvornom tekstu nalazi riječ bez obzira na kvačice, × i razmake
+const CH = { c: '[cčćCČĆ]', s: '[sšSŠ]', z: '[zžZŽ]', d: '[dđDĐ]' };
+export function tokenRegex(tok) {
+  let p = '';
+  for (let i = 0; i < tok.length; i++) {
+    const ch = tok[i], prev = tok[i - 1], next = tok[i + 1];
+    if (ch === 'x' && /\d/.test(prev || '') && /\d/.test(next || '')) p += '\\s*[xX×*]\\s*';
+    else if (ch === '.' && /\d/.test(prev || '') && /\d/.test(next || '')) p += '[.,]';
+    else if (CH[ch]) p += CH[ch];
+    else p += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (i < tok.length - 1 && !(ch === 'x' && /\d/.test(prev || ''))) p += '\\s?';
+  }
+  return new RegExp(p, 'gi');
+}
+// HTML s označenim riječima (tekst se escapea)
+export function markTokens(text, toks) {
+  const s = String(text ?? ''); if (!toks?.length) return esc(s);
+  const ranges = [];
+  for (const t of toks) { const re = tokenRegex(t); let m; while ((m = re.exec(s))) { if (!m[0].length) { re.lastIndex++; continue; } ranges.push([m.index, m.index + m[0].length]); } }
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = '', pos = 0;
+  for (const [a, b] of ranges) { if (a < pos) continue; out += esc(s.slice(pos, a)) + '<mark>' + esc(s.slice(a, b)) + '</mark>'; pos = b; }
+  return out + esc(s.slice(pos));
+}
+// isječak oko prve pronađene riječi
+export function snippetTokens(text, toks, before = 50, after = 130) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ');
+  let i = -1; for (const t of toks) { const m = tokenRegex(t).exec(flat); if (m && (i < 0 || m.index < i)) i = m.index; }
+  if (i < 0) return markTokens(flat.slice(0, before + after), toks) + (flat.length > before + after ? '…' : '');
+  const a = Math.max(0, i - before), z = Math.min(flat.length, i + after);
+  return (a ? '…' : '') + markTokens(flat.slice(a, z), toks) + (z < flat.length ? '…' : '');
+}
