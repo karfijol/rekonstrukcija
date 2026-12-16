@@ -6,9 +6,12 @@ import { getClaudeCfg, setClaudeCfg, testClaude } from './import.js';
 import { makeCtx, overall, refTotal } from './compare.js';
 import { renderTroskovnik, renderPonude, renderEditor, renderUsporedba, renderMaterijal, openEditor, askTypeFor, urg, orderDate, secLabel } from './offers.js';
 import { APP_VERSION, versionLabel, checkForUpdate } from './version.js';
+import { icon } from './icons.js';
+import { composeMail, telHref } from './mail.js';
+import { renderDokumenti, linkButtons, bindLinkButtons, addDoc, searchDialog } from './docs.js';
 
 const D = () => S.data;
-const VIEWS = { pregled: renderPregled, ponude: renderPonude, uredi: renderEditor, usporedba: renderUsporedba, troskovnik: renderTroskovnik, materijal: renderMaterijal, faze: renderFaze, troskovi: renderTroskovi, kontakti: renderKontakti, postavke: renderPostavke };
+const VIEWS = { pregled: renderPregled, ponude: renderPonude, uredi: renderEditor, usporedba: renderUsporedba, troskovnik: renderTroskovnik, materijal: renderMaterijal, faze: renderFaze, troskovi: renderTroskovi, kontakti: renderKontakti, dokumenti: renderDokumenti, postavke: renderPostavke };
 let view = 'pregled';
 
 function route() {
@@ -64,13 +67,14 @@ function renderPregled(el) {
   const ph = [...D().phases].sort((a, b) => a.n - b.n);
   const nowPh = ph.filter((p) => p.status !== 'gotovo').slice(0, 4);
   const max = Math.max(1, ...ph.map((p) => Math.max(phaseBudget(ctx, p), spent((c) => c.phase === p.id))));
-  const recs = all.secs.filter((s) => s.opts.length);
+  const recs = all.secs.filter((s) => s.opts.length || s.selfIds.length);
   el.innerHTML = `
   <div class="head"><div><h1>${esc(D().settings.title || 'Rekonstrukcija kuće')}</h1><p>${esc(D().settings.opis || '')}</p></div>
-   <div class="acts"><button class="btn" id="pNew">+ Ponuda</button><a class="btn ghost" href="#troskovi">+ Trošak</a></div></div>
+   <div class="acts"><button class="btn" id="pNew">${icon('plus')} Ponuda</button><a class="btn ghost" href="#troskovi">${icon('plus')} Trošak</a></div></div>
   <div class="kpis">
    <div class="kpi"><div class="l">Plan (troškovnik + ostalo)</div><div class="v">${eur(plan)}</div><div class="d">s PDV-om · rezerva ${eur(res)}</div></div>
-   <div class="kpi hi"><div class="l">Najpovoljnije prema ponudama</div><div class="v">${eur(all.best + extra)}</div><div class="d">${all.covered}/${all.secs.length} skupina s potpunom ponudom</div></div>
+   <div class="kpi hi"><div class="l">Najpovoljnije prema ponudama</div><div class="v">${eur(all.best + extra)}</div><div class="d">${all.covered}/${all.secs.length} skupina riješeno</div></div>
+   ${all.selfSave ? `<div class="kpi"><div class="l">Ušteda vlastitim radom</div><div class="v good">${eur(all.selfSave)}</div><div class="d">${all.selfUnknown ? `<span class="warn">privremeno – ${all.selfUnknown} stavki bez cijene materijala</span>` : 'radovi koje radite sami'}</div></div>` : ''}
    <div class="kpi"><div class="l">Plaćeno</div><div class="v">${eur(paid)}</div><div class="d">ugovoreno još ${eur(com)}</div></div>
    <div class="kpi"><div class="l">Narudžbe materijala</div><div class="v ${late ? 'bad' : ''}">${late} kasni · ${soon}</div><div class="d">treba naručiti u 21 dan</div></div>
   </div>
@@ -79,7 +83,7 @@ function renderPregled(el) {
    <div class="card"><h2>Faze u tijeku i sljedeće</h2>${nowPh.map((p) => `<div class="rowbar" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(p.n + '. ' + p.name)}</b><div class="src">${fd(p.start)} – ${fd(p.end)}</div></div><span class="tag ${p.status === 'u tijeku' ? 't-run' : ''}">${esc(p.status)}${+p.pct ? ' ' + p.pct + ' %' : ''}</span></div>`).join('') || '<div class="empty">Sve faze su gotove.</div>'}</div>
   </div>
   <div class="card"><div class="card-h"><h2>Preporuke iz ponuda</h2><a class="small" href="#usporedba">Detaljna usporedba →</a></div>
-   ${recs.length ? `<table class="stack"><thead><tr><th>Skupina radova</th><th>Najpovoljnije</th><th class="n">Iznos</th><th class="n">Prema referenci</th></tr></thead><tbody>${recs.map((s) => `<tr><td>${esc(secLabel(s.sec))}</td><td>${s.best ? esc(s.best.offer.supplier + (s.best.offer.variant === 'R' ? ' · samo rad + moj materijal' : ' · rad + materijal')) : '<span class="warn small">nijedna ponuda nije potpuna</span>'}</td><td class="n">${s.best ? eur(s.best.total) : ''}</td><td class="n ${s.best && s.best.total <= s.ref ? 'good' : 'bad'}">${s.best ? pct((s.best.total / s.ref - 1) * 100) : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Kad unesete ponude izvođača, ovdje će pisati tko je najpovoljniji za svaku skupinu radova.</div>'}</div>
+   ${recs.length ? `<table class="stack"><thead><tr><th>Skupina radova</th><th>Najpovoljnije</th><th class="n">Iznos</th><th class="n">Prema referenci</th></tr></thead><tbody>${recs.map((s) => `<tr><td>${esc(secLabel(s.sec))}</td><td>${!s.ids.length ? 'radim sam' : s.best ? esc(s.best.offer.supplier + (s.best.offer.variant === 'R' ? ' · samo rad + moj materijal' : ' · rad + materijal')) : '<span class="warn small">nijedna ponuda nije potpuna</span>'}${s.ids.length && s.selfIds.length ? ` · ${s.selfIds.length} stavki radim sam` : ''}</td><td class="n">${s.settled ? eur(s.planned) : ''}</td><td class="n ${s.settled && s.planned <= s.ref ? 'good' : 'bad'}">${s.settled ? pct((s.planned / s.ref - 1) * 100) : ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Kad unesete ponude izvođača, ovdje će pisati tko je najpovoljniji za svaku skupinu radova.</div>'}</div>
   <div class="card"><h2>Proračun po fazama</h2><p class="muted small">Siva traka: plan iz troškovnika s PDV-om (+ stavke izvan troškovnika). Crvena: plaćeno i ugovoreno.</p>
    ${ph.map((p) => { const b = phaseBudget(ctx, p), s = spent((c) => c.phase === p.id); return `<div class="rowbar"><span>${esc(p.n + '. ' + p.name)}</span><div class="track"><i class="plan" style="width:${b / max * 100}%"></i><i class="real ${s > b ? 'over' : ''}" style="width:${s / max * 100}%"></i></div><span class="muted small nowrap">${eur(s)} / ${eur(b)}</span></div>`; }).join('')}</div>
   ${(D().settings.napomene || []).length ? `<div class="card"><h2>Na što paziti</h2><ul style="margin:0;padding-left:20px;display:grid;gap:8px">${D().settings.napomene.map((n) => `<li>${esc(n)}</li>`).join('')}</ul></div>` : ''}`;
@@ -105,7 +109,7 @@ function renderFaze(el) {
       withD.map((p) => { const l = x(pd(p.start)), w = Math.max(0.8, x(new Date(pd(p.end).getTime() + DAY)) - l); const col = p.status === 'gotovo' ? 'var(--good)' : p.status === 'u tijeku' ? 'var(--brick)' : 'color-mix(in srgb,var(--muted) 55%,transparent)';
         return `<div class="rowbar click" data-p="${p.id}" style="cursor:pointer"><span class="small">${esc(p.n + '. ' + p.name)}</span><div class="track" style="height:20px;background:transparent;border-left:1px solid var(--line)">${tl}<i style="left:${l}%;width:${w}%;background:${col}"></i><i style="left:${l}%;width:${w * (+p.pct || 0) / 100}%;background:var(--yel);top:auto;height:5px"></i></div><span class="muted tiny">${Math.round((pd(p.end) - pd(p.start)) / DAY) + 1} d</span></div>`; }).join('');
   }
-  el.innerHTML = `<div class="head"><div><h1>Faze radova</h1><p>Plan faze = stavke troškovnika u toj fazi (s PDV-om) + ostali troškovi izvan troškovnika.</p></div><div class="acts"><button class="btn" id="fNew">+ Faza</button></div></div>
+  el.innerHTML = `<div class="head"><div><h1>Faze radova</h1><p>Plan faze = stavke troškovnika u toj fazi (s PDV-om) + ostali troškovi izvan troškovnika.</p></div><div class="acts"><button class="btn" id="fNew">${icon('plus')} Faza</button></div></div>
   <div class="card scroll"><div style="min-width:620px">${gantt}</div></div>
   <div class="card scroll"><table class="stack"><thead><tr><th>Faza</th><th>Početak</th><th>Završetak</th><th>Status</th><th class="n">Plan</th><th class="n">Potrošeno</th></tr></thead><tbody>
    ${ph.map((p) => `<tr class="click" data-p="${p.id}"><td><b>${esc(p.n + '. ' + p.name)}</b>${p.note ? `<div class="src">${esc(p.note)}</div>` : ''}</td><td>${fd(p.start)}</td><td>${fd(p.end)}</td><td><span class="tag ${p.status === 'gotovo' ? 't-done' : p.status === 'u tijeku' ? 't-run' : ''}">${esc(p.status)}${+p.pct ? ' ' + p.pct + ' %' : ''}</span></td><td class="n">${eur(phaseBudget(ctx, p))}</td><td class="n">${eur(spent((c) => c.phase === p.id))}</td></tr>`).join('')}
@@ -135,10 +139,10 @@ function renderTroskovi(el) {
   const mo = {}; D().costs.filter((x) => x.paid === 'da' && x.date).forEach((x) => { const k = x.date.slice(0, 7); mo[k] = (mo[k] || 0) + (+x.amount || 0); });
   const mx = Math.max(1, ...Object.values(mo));
   const pn = (id) => { const p = D().phases.find((x) => x.id === id); return p ? p.n + '. ' + p.name : '—'; };
-  el.innerHTML = `<div class="head"><div><h1>Troškovi</h1><p>Plaćeno ${eur(spent((x) => x.paid === 'da'))} · ugovoreno, neplaćeno ${eur(spent((x) => x.paid !== 'da'))}</p></div><div class="acts"><button class="btn ghost" id="cCsv">Izvoz (Excel)</button><button class="btn" id="cNew">+ Trošak</button></div></div>
+  el.innerHTML = `<div class="head"><div><h1>Troškovi</h1><p>Plaćeno ${eur(spent((x) => x.paid === 'da'))} · ugovoreno, neplaćeno ${eur(spent((x) => x.paid !== 'da'))}</p></div><div class="acts"><button class="btn ghost" id="cCsv">${icon('download')} Izvoz (Excel)</button><button class="btn" id="cNew">${icon('plus')} Trošak</button></div></div>
   <div class="grid"><div class="card"><h2>Po vrsti</h2>${CATS.map((k) => { const s = spent((x) => x.cat === k); return `<div class="rowbar"><span>${k}</span><div class="track"><i class="real" style="width:${s / tot * 100}%"></i></div><span class="muted small">${eur(s)}</span></div>`; }).join('')}</div>
   <div class="card"><h2>Plaćeno po mjesecima</h2>${Object.keys(mo).sort().map((k) => `<div class="rowbar"><span>${k.slice(5)}/${k.slice(0, 4)}</span><div class="track"><i style="width:${mo[k] / mx * 100}%;background:var(--yel)"></i></div><span class="muted small">${eur(mo[k])}</span></div>`).join('') || '<p class="muted">Pojavit će se kad upišete plaćene troškove.</p>'}</div></div>
-  <div class="card scroll">${c.length ? `<table class="stack"><thead><tr><th>Datum</th><th>Opis</th><th>Faza</th><th>Vrsta</th><th class="n">Iznos</th><th>Plaćeno</th></tr></thead><tbody>${c.map((x) => `<tr class="click" data-c="${x.id}"><td>${fd(x.date)}</td><td><b>${esc(x.desc)}</b>${x.supplier ? `<div class="src">${esc(x.supplier)}</div>` : ''}</td><td class="small">${esc(pn(x.phase))}</td><td>${esc(x.cat)}</td><td class="n">${eur2(x.amount)}</td><td><span class="tag ${x.paid === 'da' ? 't-done' : 't-soon'}">${x.paid === 'da' ? 'plaćeno' : 'ugovoreno'}</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Još nema troškova.</div>'}</div>`;
+  <div class="card scroll">${c.length ? `<table class="stack"><thead><tr><th>Datum</th><th>Opis</th><th>Faza</th><th>Vrsta</th><th class="n">Iznos</th><th>Plaćeno</th></tr></thead><tbody>${c.map((x) => `<tr class="click" data-c="${x.id}"><td>${fd(x.date)}</td><td><b>${esc(x.desc)}</b>${(x.links || []).length ? ' ' + icon('clip', 'mute') : ''}${x.supplier ? `<div class="src">${esc(x.supplier)}</div>` : ''}</td><td class="small">${esc(pn(x.phase))}</td><td>${esc(x.cat)}</td><td class="n">${eur2(x.amount)}</td><td><span class="tag ${x.paid === 'da' ? 't-done' : 't-soon'}">${x.paid === 'da' ? 'plaćeno' : 'ugovoreno'}</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Još nema troškova.</div>'}</div>`;
   $$('[data-c]', el).forEach((r) => r.onclick = () => editCost(r.dataset.c));
   $('#cNew', el).onclick = () => editCost(null);
   $('#cCsv', el).onclick = () => {
@@ -149,26 +153,34 @@ function renderTroskovi(el) {
 }
 function editCost(id) {
   const c = id ? D().costs.find((x) => x.id === id) : { id: uid('k'), date: ds(today()), phase: '', desc: '', cat: 'materijal', supplier: '', amount: '', paid: 'da', note: '' };
-  openDialog(`<h2>${id ? 'Trošak' : 'Novi trošak'}</h2><div class="form">
+  const f = openDialog(`<h2>${id ? 'Trošak' : 'Novi trošak'}</h2>${(c.links || []).length ? `<div class="acts">${linkButtons(c.links)}</div>` : ''}<div class="form">
    <label>Datum<input type="date" name="date" value="${esc(c.date)}"></label><label>Iznos s PDV-om (€)<input name="amount" required inputmode="decimal" value="${esc(c.amount)}"></label>
    <label class="full">Opis<input name="desc" required value="${esc(c.desc)}"></label>
    <label>Faza<select name="phase"><option value="">—</option>${[...D().phases].sort((a, b) => a.n - b.n).map((p) => `<option value="${p.id}" ${p.id === c.phase ? 'selected' : ''}>${esc(p.n + '. ' + p.name)}</option>`).join('')}</select></label>
    <label>Vrsta<select name="cat">${CATS.map((k) => `<option ${k === c.cat ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
    <label>Dobavljač / izvođač<input name="supplier" list="supL" value="${esc(c.supplier)}"><datalist id="supL">${D().contacts.map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist></label>
    <label>Plaćeno<select name="paid"><option value="da" ${c.paid === 'da' ? 'selected' : ''}>da</option><option ${c.paid !== 'da' ? 'selected' : ''}>ne – ugovoreno</option></select></label>
-   <label class="full">Bilješke<textarea name="note">${esc(c.note || '')}</textarea></label></div>
-   <div class="act">${id ? '<button class="btn danger left" name="x" value="del">Obriši</button>' : ''}<button class="btn ghost" value="cancel">Odustani</button><button class="btn">Spremi</button></div>`, (fd, f, sub) => {
+   <label class="full">Bilješke<textarea name="note">${esc(c.note || '')}</textarea></label>
+   <label class="full">Priloži račun ili drugi dokument (PDF, slika…)<input type="file" name="att" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,image/*"></label></div>
+   <div class="act">${id ? '<button class="btn danger left" name="x" value="del">Obriši</button>' : ''}<button class="btn ghost" value="cancel">Odustani</button><button class="btn">Spremi</button></div>`, async (fd, f, sub) => {
     if (sub?.value === 'del') { remove('costs', c.id); return; }
-    upsert('costs', { ...c, date: fd.get('date'), amount: parseNum(fd.get('amount')) || 0, desc: fd.get('desc'), phase: fd.get('phase'), cat: fd.get('cat'), supplier: fd.get('supplier'), paid: fd.get('paid'), note: fd.get('note') });
+    const links = [...(c.links || [])];
+    for (const file of fd.getAll('att')) if (file && file.size) { const d = await addDoc(file, 'racun'); links.push({ doc: d.id }); }
+    upsert('costs', { ...c, links, date: fd.get('date'), amount: parseNum(fd.get('amount')) || 0, desc: fd.get('desc'), phase: fd.get('phase'), cat: fd.get('cat'), supplier: fd.get('supplier'), paid: fd.get('paid'), note: fd.get('note') });
   });
+  bindLinkButtons(f);
 }
 
 // ---------------- kontakti ----------------
 function renderKontakti(el) {
   const c = [...D().contacts].sort((a, b) => (a.role || '').localeCompare(b.role || '', 'hr'));
-  el.innerHTML = `<div class="head"><div><h1>Kontakti</h1><p>Izvođači, trgovine, projektanti. Ponuditelji se dodaju sami kad spremite ponudu.</p></div><div class="acts"><button class="btn" id="kNew">+ Kontakt</button></div></div>
-  <div class="card scroll">${c.length ? `<table class="stack"><thead><tr><th>Ime / tvrtka</th><th>Uloga</th><th>Telefon</th><th>E-pošta</th><th>Ponude</th></tr></thead><tbody>${c.map((x) => `<tr class="click" data-k="${x.id}"><td><b>${esc(x.name || '—')}</b>${x.note ? `<div class="src">${esc(x.note)}</div>` : ''}</td><td>${esc(x.role)}</td><td>${esc(x.phone)}</td><td>${esc(x.email)}</td><td class="small">${D().offers.filter((o) => (o.supplier || '').toLowerCase() === (x.name || '').toLowerCase()).length || ''}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Nema kontakata.</div>'}</div>`;
+  el.innerHTML = `<div class="head"><div><h1>Kontakti</h1><p>Izvođači, trgovine, projektanti. Ponuditelji se dodaju sami kad spremite ponudu.</p></div><div class="acts"><button class="btn" id="kNew">${icon('plus')} Kontakt</button></div></div>
+  ${c.length ? `<div class="contacts">${c.map((x) => { const n = D().offers.filter((o) => (o.supplier || '').toLowerCase() === (x.name || '').toLowerCase()).length; const ini = (x.name || x.role || '?').replace(/[^A-Za-zČĆŽŠĐčćžšđ ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+    return `<div class="contact card"><div class="ct-top click" data-k="${x.id}"><span class="avatar">${esc(ini || '?')}</span><div><b>${esc(x.name || '—')}</b><div class="src">${esc(x.role || '')}${n ? ` · ${n} ponuda` : ''}</div></div></div>
+     ${x.phone || x.email ? `<div class="src">${esc(x.phone || '')}${x.phone && x.email ? ' · ' : ''}${esc(x.email || '')}</div>` : ''}${x.note ? `<div class="src">${esc(x.note)}</div>` : ''}
+     <div class="acts">${x.phone ? `<a class="btn sm" href="${esc(telHref(x.phone))}">${icon('phone')} Nazovi</a>` : ''}${x.email ? `<button class="btn sm ${x.phone ? 'ghost' : ''}" data-mail="${x.id}">${icon('mail')} E-pošta</button>` : ''}<button class="btn sm ghost" data-k="${x.id}">Uredi</button></div></div>`; }).join('')}</div>` : '<div class="empty">Nema kontakata.</div>'}`;
   $$('[data-k]', el).forEach((r) => r.onclick = () => editContact(r.dataset.k));
+  $$('[data-mail]', el).forEach((b) => b.onclick = () => composeMail(D().contacts.find((x) => x.id === b.dataset.mail)));
   $('#kNew', el).onclick = () => editContact(null);
 }
 function editContact(id) {
@@ -222,6 +234,7 @@ function renderPostavke(el) {
 }
 
 // ---------------- pokretanje ----------------
+$$('[data-ic]').forEach((el) => { el.innerHTML = icon(el.dataset.ic); });
 $('#appVer').textContent = versionLabel();
 route();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

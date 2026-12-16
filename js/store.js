@@ -4,12 +4,12 @@
 
 const KEY = 'rekonstrukcija-v1';
 const CFG = 'rekonstrukcija-github';
-export const COLS = ['items', 'secs', 'phases', 'materials', 'offers', 'costs', 'contacts'];
+export const COLS = ['items', 'secs', 'phases', 'materials', 'offers', 'costs', 'contacts', 'docs'];
 
 export const emptyData = () => ({
   app: 'rekonstrukcija', version: 1, updatedAt: null,
   settings: { title: '', reserve: 15, pdv: 25 },
-  grps: {}, secs: [], items: [], phases: [], materials: [], offers: [], costs: [], contacts: [],
+  grps: {}, secs: [], items: [], phases: [], materials: [], offers: [], costs: [], contacts: [], docs: [],
   deleted: {},
 });
 
@@ -79,6 +79,18 @@ export async function pullGithub(cfg) {
   const f = await gh(cfg, cfg.path || 'rekonstrukcija.json');
   if (!f) return { data: null, sha: null };
   return { data: JSON.parse(new TextDecoder().decode(b64Bytes(await blobB64(cfg, f)))), sha: f.sha };
+}
+// Popis dokumenata (dokumenti/index.json) – rezervna kopija, da se veze ne izgube ako stariji uređaj prepiše podatke.
+export async function pullDocIndex(cfg) {
+  const f = await gh(cfg, 'dokumenti/index.json').catch(() => null);
+  if (!f) return [];
+  try { return JSON.parse(new TextDecoder().decode(b64Bytes(await blobB64(cfg, f)))); } catch (e) { return []; }
+}
+export async function pushDocIndex(cfg, docs) {
+  const old = await gh(cfg, 'dokumenti/index.json').catch(() => null);
+  const body = { message: 'Popis dokumenata', content: toB64(JSON.stringify(docs, null, 1)) };
+  if (old?.sha) body.sha = old.sha;
+  await gh(cfg, 'dokumenti/index.json', { method: 'PUT', body: JSON.stringify(body) });
 }
 export async function pushGithub(cfg, data, sha) {
   const body = { message: `Ažuriranje podataka ${new Date().toISOString().slice(0, 16)}`, content: toB64(JSON.stringify(data, null, 1)) };

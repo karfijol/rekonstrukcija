@@ -1,5 +1,5 @@
 {
-  "version": "1.0.1",
+  "version": "1.1.0",
   "date": "2026-12-16",
-  "changes": "Ispravak sinkronizacije: novi uređaj više ne briše naziv projekta i napomene."
+  "changes": "Novi izgled i ikone. Dokumenti se otvaraju na mjestu stavke (troškovnik, statika, ponude, računi), pretraga dokumenata. Kontakti: poziv i e-pošta s prilozima. Oznaka „radim sam” s izračunom uštede."
 }

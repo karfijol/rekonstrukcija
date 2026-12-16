@@ -3,7 +3,7 @@
 // Pozivi na GitHub i Claude API nikad se ne spremaju.
 const CACHE = 'rekonstrukcija-app';
 const CORE = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
-  'js/app.js', 'js/offers.js', 'js/compare.js', 'js/import.js', 'js/state.js', 'js/store.js', 'js/util.js', 'js/version.js',
+  'js/app.js', 'js/offers.js', 'js/compare.js', 'js/import.js', 'js/state.js', 'js/store.js', 'js/util.js', 'js/version.js', 'js/docs.js', 'js/mail.js', 'js/icons.js',
   'vendor/xlsx.full.min.js', 'vendor/mammoth.browser.min.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs',
   'vendor/fonts/inter-latin-wght-normal.woff2', 'vendor/fonts/inter-latin-ext-wght-normal.woff2', 'vendor/fonts/space-grotesk-latin-wght-normal.woff2', 'vendor/fonts/space-grotesk-latin-ext-wght-normal.woff2'];
 

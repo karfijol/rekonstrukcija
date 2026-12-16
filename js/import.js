@@ -4,7 +4,7 @@ import { parseNum, normUnit } from './util.js';
 
 // ---------- izvlačenje teksta ----------
 let pdfjs;
-async function getPdf() {
+export async function getPdf() {
   if (!pdfjs) {
     pdfjs = await import('../vendor/pdf.min.mjs');
     pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
@@ -14,7 +14,7 @@ async function getPdf() {
 export async function pdfLines(buf) {
   const lib = await getPdf();
   const doc = await lib.getDocument({ data: buf, useSystemFonts: true }).promise;
-  const out = [];
+  const out = []; out.pages = [];
   for (let p = 1; p <= doc.numPages; p++) {
     const tc = await (await doc.getPage(p)).getTextContent();
     const rows = [];
@@ -26,7 +26,7 @@ export async function pdfLines(buf) {
       r.items.push({ x, s: it.str });
     }
     rows.sort((a, b) => b.y - a.y);
-    for (const r of rows) out.push(r.items.sort((a, b) => a.x - b.x).map((i) => i.s.trim()).join('  ').trim());
+    for (const r of rows) { out.push(r.items.sort((a, b) => a.x - b.x).map((i) => i.s.trim()).join('  ').trim()); out.pages.push(p); }
   }
   return out;
 }
@@ -55,7 +55,7 @@ export async function extract(file) {
     const text = best.rows.map((r) => r.filter((c) => c != null && c !== '').join('  ')).filter(Boolean).join('\n');
     return { kind: k, rows: best.rows, sheet: best.name, text };
   }
-  if (k === 'pdf') return { kind: k, text: (await pdfLines(await file.arrayBuffer())).join('\n') };
+  if (k === 'pdf') { const l = await pdfLines(await file.arrayBuffer()); return { kind: k, text: l.join('\n'), linePages: l.pages }; }
   if (k === 'docx') {
     const r = await mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
     // tablice iz Worda: svaki redak tablice u jedan redak teksta
@@ -131,16 +131,17 @@ export function matchOfferRows(rows, items) {
     if (!row) continue;
     ptr = idx + 1;
     const p = priceAt(row, it.kol);
-    if (p != null && p > 0) lines.push({ ref: it.id, price: +p.toFixed(4) });
+    if (p != null && p > 0) lines.push({ ref: it.id, price: +p.toFixed(4), src: { row: idx + 1 } });
   }
   return lines;
 }
 
 // ---------- ponuda iz teksta (PDF/Word) ----------
 // Traži redom: jedinica mjere → količina iz troškovnika → jedinična cijena → (ukupno).
-export function matchOfferText(text, items) {
+export function matchOfferText(text, items, linePages) {
   const NL = '\u2424';
-  const toks = text.replace(/\u00a0/g, ' ').split('\n').flatMap((l) => [...l.split(/\s+/).filter(Boolean), NL]);
+  const tokLine = [];
+  const toks = text.replace(/\u00a0/g, ' ').split('\n').flatMap((l, li) => { const t = [...l.split(/\s+/).filter(Boolean), NL]; t.forEach(() => tokLine.push(li)); return t; });
   const nums = toks.map((t) => (t === NL ? null : parseNum(t.replace(/€$/, ''))));
   const units = toks.map((t) => normUnit(t));
   const lines = []; let ptr = 0;
@@ -151,21 +152,22 @@ export function matchOfferText(text, items) {
       if (units[i] !== u) continue;
       for (const j of [i + 1, i + 2, i - 1]) {
         if (j < 0 || nums[j] == null || Math.abs(nums[j] - it.kol) > Math.max(0.011, it.kol * 0.01)) continue;
-        const after = [];
+        const after = []; let pk = -1;
         for (let k = Math.max(i, j) + 1; k < toks.length && after.length < 3; k++) {
           if (toks[k] === NL) break;
-          if (nums[k] != null) after.push(nums[k]); else if (/[a-zčćžšđ]{2,}/i.test(toks[k]) && !/^(€|eur|kn)$/i.test(toks[k])) break;
+          if (nums[k] != null) { after.push(nums[k]); if (pk < 0) pk = k; } else if (/[a-zčćžšđ]{2,}/i.test(toks[k]) && !/^(€|eur|kn)$/i.test(toks[k])) break;
         }
         let price = after[0] || 0;
         // ako je prvi broj zapravo ukupno (nema jedinične cijene), izračunaj je
         if (after.length === 1 && price && it.kol > 1 && Math.abs(price / it.kol - (it.ref || 0)) < Math.abs(price - (it.ref || 0)) * 0.5) price = price / it.kol;
-        hit = { i: Math.max(i, j), price };
+        const a = Math.min(i, j), z = pk > 0 ? pk : Math.max(i, j);
+        hit = { i: Math.max(i, j), price, src: { find: toks.slice(a, z + 1).join(' '), ...(linePages ? { page: linePages[tokLine[i]] } : {}) } };
         break;
       }
     }
     if (!hit) continue;
     ptr = hit.i + 1;
-    if (hit.price > 0) lines.push({ ref: it.id, price: +hit.price.toFixed(4) });
+    if (hit.price > 0) lines.push({ ref: it.id, price: +hit.price.toFixed(4), src: hit.src });
   }
   return lines;
 }
@@ -179,11 +181,11 @@ export function matchShopRows(rows, materials) {
     const p = r.findIndex((c) => /cijen/.test(c) && !/ukup/.test(c)); if (p > -1) { cP = p; const t = r.findIndex((c) => /ukupno|iznos/.test(c)); if (t > -1) cT = t; break; }
   }
   const lines = [];
-  for (const r of rows) {
+  for (const [ri, r] of rows.entries()) {
     const id = String(r?.[0] ?? '').trim(); const m = byId.get(id); if (!m) continue;
     let p = parseNum(r[cP]); const t = parseNum(r[cT]); const q = parseNum(r[3]) || m.kol;
     if ((!p) && t && q) p = t / q;
-    if (p > 0) lines.push({ ref: id, price: +p.toFixed(4), note: r[cP + 2] ? String(r[cP + 2]) : '' });
+    if (p > 0) lines.push({ ref: id, price: +p.toFixed(4), note: r[cP + 2] ? String(r[cP + 2]) : '', src: { row: ri + 1 } });
   }
   return lines;
 }

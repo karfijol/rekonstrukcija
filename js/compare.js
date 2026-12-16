@@ -69,14 +69,35 @@ export function optionFor(ctx, o, itemIds) {
   return { offer: o, total, priced, n: itemIds.length, gap, mat, matUnknown, complete: priced === itemIds.length && !matUnknown, totalFilled: total + gap };
 }
 
+// Stavka koju radite sami: koliko bi platili izvođaču (najpovoljnija ponuda, inače troškovnik) i koliko vas košta.
+export function selfItem(ctx, id) {
+  const it = ctx.items.get(id); const mm = myMaterial(ctx, id);
+  const mine = mm.total + (+it.selfCost || 0);
+  let alt = null;
+  for (const o of ctx.contractor) {
+    const u = offerUnit(ctx, o, id); if (u == null) continue;
+    const v = o.variant === 'R' ? u * it.kol + mm.total : u * it.kol;
+    if (o.variant === 'R' && mm.unknown) continue;
+    if (!alt || v < alt.total) alt = { total: v, src: o.supplier + (o.variant === 'R' ? ' (rad) + vaš materijal' : '') };
+  }
+  if (!alt) alt = { total: refTotal(ctx, it), src: 'troškovnik' };
+  return { it, mine, matUnknown: mm.unknown, alt, save: alt.total - mine };
+}
 export function sectionOptions(ctx, sec) {
-  const ids = ctx.data.items.filter((i) => i.sec === sec.id).map((i) => i.id);
-  const ref = ids.reduce((a, id) => a + refTotal(ctx, ctx.items.get(id)), 0);
-  const opts = ctx.contractor.filter((o) => ids.some((id) => ctx.lineMap.get(o.id)?.has(id))).map((o) => optionFor(ctx, o, ids));
+  const all = ctx.data.items.filter((i) => i.sec === sec.id);
+  const ids = all.filter((i) => !i.self).map((i) => i.id);
+  const selfIds = all.filter((i) => i.self).map((i) => i.id);
+  const ref = all.reduce((a, i) => a + refTotal(ctx, i), 0);
+  const refRest = ids.reduce((a, id) => a + refTotal(ctx, ctx.items.get(id)), 0);
+  const selfs = selfIds.map((id) => selfItem(ctx, id));
+  const selfMine = selfs.reduce((a, x) => a + x.mine, 0), selfSave = selfs.reduce((a, x) => a + x.save, 0);
+  const opts = ids.length ? ctx.contractor.filter((o) => ids.some((id) => ctx.lineMap.get(o.id)?.has(id))).map((o) => optionFor(ctx, o, ids)) : [];
   opts.sort((a, b) => a.totalFilled - b.totalFilled);
   const complete = opts.filter((x) => x.complete).sort((a, b) => a.total - b.total);
   const best = complete[0] || null;
-  return { sec, ids, ref, opts, best, cheapestAny: opts[0] || null };
+  // ukupno za skupinu: najbolja ponuda za ostale stavke (ili troškovnik) + vaš trošak za stavke koje radite sami
+  const planned = (ids.length ? (best ? best.total : refRest) : 0) + selfMine;
+  return { sec, ids, selfIds, selfs, selfMine, selfSave, ref, refRest, opts, best, planned, settled: !ids.length || !!best, cheapestAny: opts[0] || null };
 }
 
 // Za svaku stavku: najniža cijena među svim ponudama (informativno – rijetko se radovi dijele po stavkama).
@@ -132,7 +153,7 @@ export function shopTable(ctx, materials) {
 
 export function overall(ctx) {
   const secs = ctx.data.secs.map((s) => sectionOptions(ctx, s));
-  let ref = 0, best = 0, covered = 0;
-  for (const s of secs) { ref += s.ref; if (s.best) { best += s.best.total; covered++; } else best += s.ref; }
-  return { secs, ref, best, covered };
+  let ref = 0, best = 0, covered = 0, selfSave = 0, selfMine = 0, selfUnknown = 0;
+  for (const s of secs) { ref += s.ref; best += s.planned; if (s.settled) covered++; selfSave += s.selfSave; selfMine += s.selfMine; selfUnknown += s.selfs.filter((x) => x.matUnknown).length; }
+  return { secs, ref, best, covered, selfSave, selfMine, selfUnknown };
 }

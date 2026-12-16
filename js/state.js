@@ -1,5 +1,5 @@
 // Stanje aplikacije: podaci, spremanje i sinkronizacija s GitHubom.
-import { loadLocal, saveLocal, getGithubCfg, pullGithub, pushGithub, merge, emptyData } from './store.js';
+import { loadLocal, saveLocal, getGithubCfg, pullGithub, pushGithub, merge, emptyData, pullDocIndex } from './store.js';
 
 export const S = { data: loadLocal(), sha: null, syncing: false, listeners: [] };
 export const onChange = (fn) => S.listeners.push(fn);
@@ -39,6 +39,8 @@ export async function syncPull() {
   syncState('Sinkroniziram…');
   try {
     const r = await pullGithub(cfg); S.sha = r.sha;
+    const idx = await pullDocIndex(cfg).catch(() => []);
+    if (idx.length) { const known = new Set((S.data.docs || []).map((d) => d.id)); if (idx.some((d) => !known.has(d.id) && !S.data.deleted?.[d.id])) { S.data = merge(S.data, { ...emptyData(), docs: idx }); saveLocal(S.data); } }
     if (r.data) {
       const before = JSON.stringify(S.data);
       S.data = merge(S.data, r.data);

@@ -3,6 +3,8 @@ import { $, $$, esc, eur, eur2, qty, pct, fd, ds, pd, today, uid, DAY, toast, op
 import { S, upsert, remove, save } from './state.js';
 import { getGithubCfg, fileLocalPut, fileLocalGet, fileUpload, fileDownload } from './store.js';
 import { extract, kind, parseTroskovnik, matchOfferRows, matchOfferText, matchShopRows, shopRequestXlsx, readWithClaude, getClaudeCfg } from './import.js';
+import { icon } from './icons.js';
+import { linkButtons, bindLinkButtons, linkEditorHtml, applyLinkEditor, refDoc, addDoc, openDocAt, searchButton } from './docs.js';
 import { VARIANTS, VAT, needsMat, makeCtx, refUnit, refTotal, offerUnit, myMaterial, bestShop, sectionOptions, itemBest, materialInsight, shopTable, overall } from './compare.js';
 
 const D = () => S.data;
@@ -30,7 +32,7 @@ export function renderTroskovnik(el) {
     const st = its.reduce((a, i) => a + (i.ref || 0) * i.kol, 0);
     return `<details class="card" ${q ? 'open' : ''}><summary><span>${esc(secLabel(s))}</span> <span class="muted small">· ${its.length} st. · ${eur(st)} bez PDV-a</span></summary>
      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>R.br.</th><th>Opis</th><th>Jed.</th><th class="n">Količina</th><th class="n">Jed. cijena</th><th class="n">Ukupno</th><th>Faza</th></tr></thead><tbody>
-     ${its.map((i) => `<tr class="click" data-item="${esc(i.id)}"><td>${esc(i.rb)}</td><td><div class="opis" title="${esc(i.opis)}">${esc(itemTitle(i))}</div></td><td>${esc(i.jm)}</td><td class="n">${qty(i.kol)}</td><td class="n">${eur2(i.ref)}</td><td class="n">${eur((i.ref || 0) * i.kol)}</td><td class="small">${esc(phaseName(i.faza))}</td></tr>`).join('')}
+     ${its.map((i) => `<tr class="click" data-item="${esc(i.id)}"><td>${esc(i.rb)}</td><td><div class="opis" title="${esc(i.opis)}">${esc(itemTitle(i))}</div>${i.self ? '<span class="tag t-good">radim sam</span>' : ''}</td><td>${esc(i.jm)}</td><td class="n">${qty(i.kol)}</td><td class="n">${eur2(i.ref)}</td><td class="n">${eur((i.ref || 0) * i.kol)}</td><td class="small">${esc(phaseName(i.faza))}</td></tr>`).join('')}
      </tbody></table></div></details>`;
   }).join('') || '<div class="empty">Troškovnik još nije učitan. Uvezite Excel troškovnik s cijenama.</div>'}`;
   $('#trQ', el).oninput = (e) => { trQ = e.target.value; renderTroskovnik(el); $('#trQ', el).focus(); $('#trQ', el).setSelectionRange(trQ.length, trQ.length); };
@@ -46,22 +48,30 @@ export function renderTroskovnik(el) {
         const now = Date.now();
         D().items = t.items.map((i) => ({ ...i, faza: old.get(i.id)?.faza || '', u: now }));
         D().secs = t.secs; D().grps = t.grps; D().settings.refFile = f.name; D().settingsU = now; save();
+        (D().docs || []).filter((x) => x.role === 'troskovnik').forEach((x) => upsert('docs', { ...x, role: 'ostalo' }));
+        addDoc(f, 'troskovnik').catch(() => {});
         toast('Troškovnik uvezen.');
       });
     } catch (err) { toast('Uvoz nije uspio: ' + esc(err.message)); }
   };
 }
+export const itemLinks = (it) => [...(refDoc() ? [{ doc: refDoc().id, row: it.row, label: 'Troškovnik' }] : []), ...(it.links || [])];
 function editItem(id) {
   const it = D().items.find((i) => i.id === id);
-  openDialog(`<h2>${esc(it.rb)} ${esc(it.sub || '')}</h2><p class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">${esc(it.opis)}</p>
+  const f = openDialog(`<h2>${esc(it.rb)} ${esc(it.sub || '')}</h2><div class="acts">${linkButtons(itemLinks(it))}${searchButton(it.sub || itemTitle(it).split(' ').slice(0, 4).join(' '))}</div><p class="small" style="white-space:pre-wrap;max-height:200px;overflow:auto">${esc(it.opis)}</p>
    <div class="form"><label>Količina (${esc(it.jm)})<input name="kol" inputmode="decimal" value="${esc(it.kol)}"></label><label>Jed. cijena bez PDV-a (€)<input name="ref" inputmode="decimal" value="${esc(it.ref ?? '')}"></label>
+   <label>Tko izvodi<select name="self"><option value="">izvođač (prema ponudama)</option><option value="1" ${it.self ? 'selected' : ''}>radim sam</option></select></label>
+   <label>Moji dodatni troškovi, s PDV-om (€)<input name="selfCost" inputmode="decimal" value="${esc(it.selfCost ?? '')}" placeholder="najam alata, pomoć…"></label>
    <label class="full">Kad izvođač daje samo rad, materijal za ovu stavku<select name="selfMat"><option value="">procijeni iz opisa (${needsMat({ ...it, selfMat: undefined }) ? 'kupujem ja' : 'nije potreban'})</option><option value="1" ${it.selfMat === true ? 'selected' : ''}>kupujem ja</option><option value="0" ${it.selfMat === false ? 'selected' : ''}>daje izvođač / nije potreban</option></select></label>
-   <label class="full">Faza<select name="faza">${D().phases.map((p) => `<option value="${p.id}" ${p.id === it.faza ? 'selected' : ''}>${esc(p.n + '. ' + p.name)}</option>`).join('')}</select></label></div>
+   <label class="full">Faza<select name="faza">${D().phases.map((p) => `<option value="${p.id}" ${p.id === it.faza ? 'selected' : ''}>${esc(p.n + '. ' + p.name)}</option>`).join('')}</select></label>${linkEditorHtml(it.links || [])}</div>
    <div class="act"><button class="btn ghost" value="cancel">Odustani</button><button class="btn">Spremi</button></div>`, (fd) => {
     const sm = fd.get('selfMat'); const o = { ...it, kol: parseNum(fd.get('kol')) ?? it.kol, ref: parseNum(fd.get('ref')), faza: fd.get('faza') };
     if (sm === '') delete o.selfMat; else o.selfMat = sm === '1';
+    o.links = applyLinkEditor(fd, it.links || []);
+    o.self = fd.get('self') === '1'; o.selfCost = parseNum(fd.get('selfCost'));
     upsert('items', o);
   });
+  bindLinkButtons(f);
 }
 
 // ======================= PONUDE: POPIS =======================
@@ -80,12 +90,12 @@ export function renderPonude(el) {
     ${arr.map((o) => { const s = sum(o); const secs = type === 'trgovina' ? '' : [...new Set((o.lines || []).filter((l) => +l.price > 0).map((l) => ctx.items.get(l.ref)?.sec))].map((id) => secOf(id)?.name.toLowerCase()).filter(Boolean);
       return `<tr class="click" data-o="${esc(o.id)}"><td><b>${esc(o.supplier || 'Bez naziva')}</b>${o.note ? `<div class="src">${esc(o.note)}</div>` : ''}</td>${type === 'trgovina' ? '' : `<td>${esc(VARIANTS[o.variant] || '')}</td>`}<td>${fd(o.date)}</td>
       <td class="small">${s.n} stavki${secs ? `<div class="src">${esc(secs.slice(0, 3).join(', '))}${secs.length > 3 ? '…' : ''}</div>` : ''}</td><td class="n">${eur(s.t)}${o.vat === 'bez' ? '<div class="src">upisano bez PDV-a</div>' : o.vat === 'nije' ? '<div class="src">nije u sustavu PDV-a</div>' : ''}</td>
-      <td class="small">${(o.files || []).length ? (o.files || []).length + ' 📎' : ''}</td><td><span class="tag ${o.status === 'prihvaćeno' ? 't-good' : o.status === 'odbijeno' ? 't-bad' : ''}">${esc(o.status || 'zaprimljeno')}</span></td></tr>`; }).join('')}
+      <td class="small">${(o.files || []).length ? icon('clip', 'mute') + ' ' + (o.files || []).length : ''}</td><td><span class="tag ${o.status === 'prihvaćeno' ? 't-good' : o.status === 'odbijeno' ? 't-bad' : ''}">${esc(o.status || 'zaprimljeno')}</span></td></tr>`; }).join('')}
     </tbody></table></div>` : `<div class="empty">${type === 'trgovina' ? 'Još nema ponuda trgovina. Izvezite upit za trgovine u odjeljku Materijal i pošaljite ga.' : 'Još nema ponuda izvođača. Dodajte PDF, Word ili Excel ponudu – cijene se čitaju automatski kad je to moguće.'}</div>`;
   el.innerHTML = `
   <div class="head"><div><h1>Ponude</h1><p>Za svaku ponudu izvođača unesite varijantu: rad + njegov materijal ili samo rad uz vaš materijal.</p></div>
-   <div class="acts"><button class="btn" data-new="izvodac">+ Ponuda izvođača</button><button class="btn ghost" data-new="trgovina">+ Ponuda trgovine</button></div></div>
-  <div class="card drop" id="dropZone">Povucite ovdje PDF, Word, Excel ili sliku ponude – ili <label class="btn sm ghost" for="dropIn" style="display:inline-flex">odaberite datoteke</label><input type="file" id="dropIn" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.txt,image/*" hidden></div>
+   <div class="acts"><button class="btn" data-new="izvodac">${icon('plus')} Ponuda izvođača</button><button class="btn ghost" data-new="trgovina">${icon('plus')} Ponuda trgovine</button></div></div>
+  <div class="card drop" id="dropZone"><span class="drop-ic">${icon('upload')}</span>Povucite ovdje PDF, Word, Excel ili sliku ponude – ili <label class="btn sm ghost" for="dropIn" style="display:inline-flex">odaberite datoteke</label><input type="file" id="dropIn" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.txt,image/*" hidden></div>
   <div class="card"><div class="card-h"><h2>Izvođači</h2><span class="muted small">${list('izvodac').length} ponuda</span></div>${rows(list('izvodac'), 'izvodac')}</div>
   <div class="card"><div class="card-h"><h2>Trgovine – materijal</h2><span class="muted small">${list('trgovina').length} ponuda</span></div>${rows(list('trgovina'), 'trgovina')}</div>`;
   $$('[data-o]', el).forEach((r) => r.onclick = () => openEditor(r.dataset.o));
@@ -129,12 +139,13 @@ async function getFile(meta) {
   if (b && !b.name) b = new File([b], meta.name, { type: meta.type || b.type });
   return b;
 }
-function setLines(lines, field = 'price') {
+function setLines(lines, field = 'price', fileId = '') {
   let n = 0;
   for (const l of lines) {
     if (!l.ref || !(+l[field] > 0)) continue;
     const i = E.lines.findIndex((x) => x.ref === l.ref);
-    const v = { ref: l.ref, price: +l[field], note: l.note || '' };
+    const src = l.src || (l.name ? { find: String(l.name).split(/\s+/).slice(0, 4).join(' ') } : null);
+    const v = { ref: l.ref, price: +l[field], note: l.note || '', ...(src && fileId ? { src: { ...src, file: fileId } } : {}) };
     if (i > -1) E.lines[i] = { ...E.lines[i], ...v }; else E.lines.push(v);
     n++;
   }
@@ -148,8 +159,8 @@ async function autoRead(meta, file, quiet) {
     const ex = await extract(file); texts[meta.id] = ex.text;
     let lines = [];
     if (E.type === 'trgovina') lines = k === 'xlsx' ? matchShopRows(ex.rows, D().materials) : [];
-    else lines = k === 'xlsx' ? matchOfferRows(ex.rows, D().items) : matchOfferText(ex.text, D().items);
-    const n = setLines(lines);
+    else lines = k === 'xlsx' ? matchOfferRows(ex.rows, D().items) : matchOfferText(ex.text, D().items, ex.linePages);
+    const n = setLines(lines, 'price', meta.id);
     if (/bez\s+pdv/i.test(ex.text)) E.vat = 'bez'; else if (/nije\s+u\s+sustavu\s+pdv|čl\.?\s*90/i.test(ex.text)) E.vat = 'nije'; else if (/s\s+pdv|uključ\w*\s+pdv/i.test(ex.text) && !n) E.vat = 's';
     toast(n ? `Pročitano ${n} cijena iz „${esc(meta.name)}”. Provjerite ih prije spremanja.` : `U „${esc(meta.name)}” nisam automatski našao cijene. ${getClaudeCfg()?.key ? 'Pokušajte „Pročitaj s Claudeom” ili ' : ''}upišite ih ručno (tekst datoteke je ispod).`, 6000);
   } catch (e) { toast('Čitanje nije uspjelo: ' + esc(e.message), 6000); }
@@ -168,13 +179,13 @@ async function claudeRead(meta) {
     if (r.delivery) E.delivery = r.delivery;
     if (r.discount_pct) E.discount = r.discount_pct;
     if (r.variant === 'R') E.variant = 'R'; else if (r.variant === 'RM') E.variant = 'RM';
-    const n = setLines(r.lines);
+    const n = setLines(r.lines, 'price', meta.id);
     unmatched = r.lines.filter((l) => !l.ref && +l.price > 0);
     let msg = `Claude je pročitao ${n} cijena.`;
     const rLines = r.lines.filter((l) => l.ref && +l.price_r > 0);
     if (E.type !== 'trgovina' && rLines.length) {
       E.variant = 'RM';
-      const twin = { ...JSON.parse(JSON.stringify(E)), id: uid('o'), variant: 'R', lines: rLines.map((l) => ({ ref: l.ref, price: +l.price_r, note: '' })), u: Date.now() };
+      const twin = { ...JSON.parse(JSON.stringify(E)), id: uid('o'), variant: 'R', lines: rLines.map((l) => ({ ref: l.ref, price: +l.price_r, note: '', src: { find: String(l.name).split(/\s+/).slice(0, 4).join(' '), file: meta.id } })), u: Date.now() };
       delete twin._new; upsert('offers', twin);
       msg += ` Ponuda ima i varijantu „samo rad” (${rLines.length} cijena) – spremljena je kao zasebna ponuda.`;
     }
@@ -195,7 +206,7 @@ export function renderEditor(el) {
   const suppliers = [...new Set([...contacts, ...D().offers.map((o) => o.supplier).filter(Boolean)])];
   el.innerHTML = `
   <div class="head"><div><h1>${E._new ? 'Nova ponuda' : 'Ponuda'} ${isShop ? 'trgovine' : 'izvođača'}</h1><p>${isShop ? 'Upišite jedinične cijene materijala u jedinici s popisa.' : 'Upišite jedinične cijene kako piše u ponudi. Usporedba ih sama preračuna na iznos s PDV-om.'}</p></div>
-   <div class="acts"><a class="btn ghost" href="#ponude">← Ponude</a></div></div>
+   <div class="acts"><a class="btn ghost" href="#ponude">${icon('left')} Ponude</a></div></div>
   <div class="card"><div class="form">
     <label>Ponuditelj<input id="eSup" list="supList" value="${esc(E.supplier)}" placeholder="naziv tvrtke ili obrta"><datalist id="supList">${suppliers.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
     <label>Datum ponude<input type="date" id="eDate" value="${esc(E.date)}"></label>
@@ -208,10 +219,10 @@ export function renderEditor(el) {
     <label class="full">Bilješke<input id="eNote" value="${esc(E.note || '')}" placeholder="rok izvođenja, uvjeti plaćanja, što nije uključeno…"></label>
   </div></div>
 
-  <div class="card"><div class="card-h"><h2>Datoteke ponude</h2><div class="acts"><label class="btn sm ghost" for="eFile">+ Dodaj datoteku</label><label class="btn sm ghost" for="eCam">📷 Uslikaj</label></div></div>
+  <div class="card"><div class="card-h"><h2>Datoteke ponude</h2><div class="acts"><label class="btn sm ghost" for="eFile">${icon('upload')} Dodaj datoteku</label><label class="btn sm ghost" for="eCam">${icon('camera')} Uslikaj</label></div></div>
    <input type="file" id="eFile" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.xlsm,.ods,.csv,.txt,image/*" hidden><input type="file" id="eCam" accept="image/*" capture="environment" hidden>
-   <div class="files">${E.files.map((f) => `<div class="file"><span>📎 ${esc(f.name)}</span><span class="src">${Math.round((f.size || 0) / 1024)} kB${f.up ? ' · na GitHubu' : ''}</span>
-     <button class="btn sm ghost" data-open="${f.id}">Otvori</button><button class="btn sm ghost" data-read="${f.id}">Pročitaj cijene</button>${ai ? `<button class="btn sm ghost" data-ai="${f.id}">Pročitaj s Claudeom</button>` : ''}<button class="btn sm danger" data-del="${f.id}" aria-label="Ukloni">✕</button></div>`).join('') || '<span class="muted small">Nema datoteka. PDF, Word, Excel ili fotografija ponude.</span>'}</div>
+   <div class="files">${E.files.map((f) => `<div class="file"><span>${icon('clip')} ${esc(f.name)}</span><span class="src">${Math.round((f.size || 0) / 1024)} kB${f.up ? ' · na GitHubu' : ''}</span>
+     <button class="btn sm ghost" data-open="${f.id}">Otvori</button><button class="btn sm ghost" data-read="${f.id}">Pročitaj cijene</button>${ai ? `<button class="btn sm ghost" data-ai="${f.id}">Pročitaj s Claudeom</button>` : ''}<button class="btn sm danger" data-del="${f.id}" aria-label="Ukloni">${icon('x')}</button></div>`).join('') || '<span class="muted small">Nema datoteka. PDF, Word, Excel ili fotografija ponude.</span>'}</div>
    ${!ai ? '<p class="src">Excel (vraćen tenderski troškovnik) i PDF/Word ispunjenog troškovnika čitaju se automatski. Za skenirane ponude, fotografije i slobodne formate uključite Claude u Postavkama.</p>' : ''}
    ${Object.keys(texts).filter((k) => E.files.some((f) => f.id === k) && texts[k]).map((k) => `<details style="margin-top:10px"><summary>Tekst iz „${esc(E.files.find((f) => f.id === k).name)}”</summary><pre class="text">${esc(texts[k])}</pre></details>`).join('')}
   </div>
@@ -250,6 +261,7 @@ export function renderEditor(el) {
     E.lines.push({ ref: m.id, price: +l.price }); unmatched.splice(+b.dataset.addmat, 1); renderEditor(el);
   });
   $('#eSave', el).onclick = () => saveEditor();
+  bindSrc(el);
   $('#eTwin', el) && ($('#eTwin', el).onclick = () => {
     const twin = { ...JSON.parse(JSON.stringify(E)), id: uid('o'), variant: E.variant === 'R' ? 'RM' : 'R', lines: [], _new: true };
     E = twin; renderEditor(el); toast('Upišite cijene druge varijante (ili dodajte njezinu datoteku).');
@@ -264,7 +276,7 @@ function contractorLinesHtml(ctx, have, fac) {
     <div class="scroll"><table class="stack" style="margin-top:6px"><thead><tr><th>Stavka</th><th>Jed.</th><th class="n">Kol.</th><th class="n">Referenca</th><th class="n">Cijena u ponudi</th><th class="n">Razlika</th></tr></thead><tbody>
     ${its.map((i) => { const l = have.get(i.id); const r = refUnit(ctx, i); const d = l && r ? (l.price * fac / r - 1) * 100 : null;
       return `<tr><td><div class="opis" title="${esc(i.opis)}">${esc(i.rb)} ${esc(itemTitle(i))}</div></td><td>${esc(i.jm)}</td><td class="n">${qty(i.kol)}</td><td class="n">${eur2(i.ref)}<div class="src">bez PDV-a</div></td>
-      <td class="n"><input class="price-in" data-p="${i.id}" data-ref="${r || ''}" inputmode="decimal" value="${l ? esc(String(l.price).replace('.', ',')) : ''}" aria-label="Cijena za ${esc(i.rb)}"></td><td class="n small ${devCls(d)}" data-dev="${i.id}">${pct(d)}</td></tr>`; }).join('')}
+      <td class="n"><input class="price-in" data-p="${i.id}" data-ref="${r || ''}" inputmode="decimal" value="${l ? esc(String(l.price).replace('.', ',')) : ''}" aria-label="Cijena za ${esc(i.rb)}"></td><td class="n small ${devCls(d)}" data-dev="${i.id}">${pct(d)}${l?.src?.file ? ` <button type="button" class="btn sm ghost" data-src='${esc(JSON.stringify({ ...l.src, offer: E.id }))}' title="Prikaži u ponudi">${icon('file')}</button>` : ''}</td></tr>`; }).join('')}
     </tbody></table></div></details>`;
   }).join('');
 }
@@ -273,7 +285,7 @@ function shopLinesHtml(ctx, have, fac) {
   return `<div class="scroll"><table class="stack"><thead><tr><th>Materijal</th><th>Jed.</th><th class="n">Potrebno</th><th class="n">Najbolje drugdje</th><th class="n">Cijena u ponudi</th></tr></thead><tbody>
   ${mats.map((m) => { const l = have.get(m.id); const other = ctx.shops.filter((o) => o.id !== E.id).map((o) => offerUnit(ctx, o, m.id)).filter((x) => x != null);
     return `<tr><td>${esc(m.name)}<div class="src">${esc(phaseName(m.faza))}</div></td><td>${esc(m.jm)}</td><td class="n">${qty(m.kol)}</td><td class="n">${other.length ? eur2(Math.min(...other)) : ''}</td>
-    <td class="n"><input class="price-in" data-p="${m.id}" inputmode="decimal" value="${l ? esc(String(l.price).replace('.', ',')) : ''}" aria-label="Cijena za ${esc(m.name)}"></td></tr>`; }).join('')}
+    <td class="n"><input class="price-in" data-p="${m.id}" inputmode="decimal" value="${l ? esc(String(l.price).replace('.', ',')) : ''}" aria-label="Cijena za ${esc(m.name)}">${l?.src?.file ? ` <button type="button" class="btn sm ghost" data-src='${esc(JSON.stringify({ ...l.src, offer: E.id }))}' title="Prikaži u ponudi">${icon('file')}</button>` : ''}</td></tr>`; }).join('')}
   </tbody></table></div>`;
 }
 async function saveEditor() {
@@ -301,17 +313,23 @@ export function renderUsporedba(el) {
   el.innerHTML = `
   <div class="head"><div><h1>Usporedba ponuda</h1><p>Iznosi su s PDV-om. Za varijantu „samo rad” dodaje se vaš materijal po najboljoj ponudi trgovine ili vašoj procjeni.</p></div></div>
   <div class="kpis"><div class="kpi"><div class="l">Referentni troškovnik</div><div class="v">${eur(all.ref)}</div><div class="d">s PDV-om</div></div>
-   <div class="kpi hi"><div class="l">Najpovoljnije prema ponudama</div><div class="v">${eur(all.best)}</div><div class="d">${all.covered} od ${all.secs.length} skupina ima potpunu ponudu; ostalo po referenci</div></div>
-   <div class="kpi"><div class="l">Razlika prema referenci</div><div class="v ${all.best <= all.ref ? 'good' : 'bad'}">${eur(all.best - all.ref)}</div><div class="d">${pct((all.best / all.ref - 1) * 100)}</div></div></div>
+   <div class="kpi hi"><div class="l">Najpovoljnije prema ponudama</div><div class="v">${eur(all.best)}</div><div class="d">${all.covered} od ${all.secs.length} skupina riješeno; ostalo po troškovniku</div></div>
+   <div class="kpi"><div class="l">Razlika prema referenci</div><div class="v ${all.best <= all.ref ? 'good' : 'bad'}">${eur(all.best - all.ref)}</div><div class="d">${pct((all.best / all.ref - 1) * 100)}</div></div>
+   ${all.selfSave ? `<div class="kpi"><div class="l">Ušteda vlastitim radom</div><div class="v good">${eur(all.selfSave)}</div><div class="d">${all.selfUnknown ? `<span class="warn">privremeno: ${all.selfUnknown} stavki još nema cijenu materijala</span>` : `vaš trošak za te radove ${eur(all.selfMine)}`}</div></div>` : ''}</div>
   <div class="card"><h2>Po skupinama radova</h2><div class="scroll"><table class="stack"><thead><tr><th>Skupina</th><th class="n">Referenca</th><th class="n">Ponuda</th><th>Najpovoljnije</th><th class="n">Iznos</th><th class="n">Razlika</th></tr></thead><tbody>
-   ${all.secs.map((s) => `<tr class="click ${s.sec.id === selSec ? 'sel' : ''}" data-s="${s.sec.id}"><td>${s.sec.id === selSec ? '▸ ' : ''}${esc(secLabel(s.sec))}</td><td class="n">${eur(s.ref)}</td><td class="n">${s.opts.length || ''}</td>
-     <td>${s.best ? esc(offerName(s.best.offer)) : s.opts.length ? '<span class="warn small">nijedna potpuna</span>' : '<span class="muted small">nema ponuda</span>'}</td><td class="n">${s.best ? eur(s.best.total) : ''}</td><td class="n ${s.best ? devCls((s.best.total / s.ref - 1) * 100) : ''}">${s.best ? pct((s.best.total / s.ref - 1) * 100) : ''}</td></tr>`).join('')}
+   ${all.secs.map((s) => `<tr class="click ${s.sec.id === selSec ? 'sel' : ''}" data-s="${s.sec.id}"><td>${esc(secLabel(s.sec))}</td><td class="n">${eur(s.ref)}</td><td class="n">${s.opts.length || ''}</td>
+     <td>${!s.ids.length ? '<span class="tag t-good">radim sam</span>' : s.best ? esc(offerName(s.best.offer)) : s.opts.length ? '<span class="warn small">nijedna potpuna</span>' : '<span class="muted small">nema ponuda</span>'}${s.ids.length && s.selfIds.length ? ` <span class="tag t-good">+ ${s.selfIds.length} radim sam</span>` : ''}</td><td class="n">${s.settled ? eur(s.planned) : ''}</td><td class="n ${s.settled ? devCls((s.planned / s.ref - 1) * 100) : ''}">${s.settled ? pct((s.planned / s.ref - 1) * 100) : ''}</td></tr>`).join('')}
   </tbody></table></div></div>
   ${cur ? sectionDetail(ctx, cur) : ''}`;
   $$('[data-s]', el).forEach((r) => r.onclick = () => { selSec = r.dataset.s; renderUsporedba(el); $('#secDetail', el)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-accept]', el).forEach((b) => b.onclick = () => acceptOffer(b.dataset.accept, cur));
+  $$('[data-selfall]', el).forEach((b) => b.onclick = () => { const on = b.dataset.selfall === '1'; D().items.filter((i) => i.sec === cur.sec.id).forEach((i) => { i.self = on; i.u = Date.now(); }); save(); toast(on ? 'Označeno: cijelu skupinu radite sami.' : 'Skupina vraćena izvođačima.'); });
+  $$('[data-selfone]', el).forEach((b) => b.onclick = () => { const it = D().items.find((i) => i.id === b.dataset.selfone); upsert('items', { ...it, self: true }); toast('Stavka označena: radite sami.'); });
+  $$('#secDetail [data-item]', el).forEach((r) => r.onclick = () => editItem(r.dataset.item));
   $$('[data-edit]', el).forEach((b) => b.onclick = () => openEditor(b.dataset.edit));
+  bindSrc(el);
 }
+function bindSrc(el) { $$('[data-src]', el).forEach((b) => b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openDocAt(JSON.parse(b.dataset.src)); }); }
 function sectionDetail(ctx, s) {
   const opts = s.opts; const ids = s.ids;
   let rec;
@@ -320,21 +338,24 @@ function sectionDetail(ctx, s) {
     const second = opts.filter((x) => x.complete && x !== s.best)[0];
     rec = `<div class="rec"><span class="muted small">Najpovoljnije za ${esc(s.sec.name.toLowerCase())}</span><b class="big">${esc(offerName(s.best.offer))} · ${eur(s.best.total)}</b>
       <span>${s.best.total <= s.ref ? `<span class="good">${eur(s.ref - s.best.total)} ispod reference</span>` : `<span class="bad">${eur(s.best.total - s.ref)} iznad reference</span>`} (${pct((s.best.total / s.ref - 1) * 100)})${second ? ` · ${eur(second.total - s.best.total)} jeftinije od sljedeće ponude (${esc(offerName(second.offer))})` : ''}${s.best.offer.variant === 'R' ? ` · uključuje vaš materijal ${eur(s.best.mat)}` : ''}</span>
-      <div class="acts"><button class="btn sm" data-accept="${s.best.offer.id}">${s.best.offer.status === 'prihvaćeno' ? '✓ Prihvaćeno' : 'Prihvati ovu ponudu'}</button></div></div>`;
+      <div class="acts"><button class="btn sm" data-accept="${s.best.offer.id}">${s.best.offer.status === 'prihvaćeno' ? icon('check') + ' Prihvaćeno' : 'Prihvati ovu ponudu'}</button></div></div>`;
   } else {
     const c = opts[0];
     rec = `<div class="note">Nijedna ponuda nije potpuna. ${c.matUnknown ? `Za varijantu „samo rad” nedostaju cijene vašeg materijala (${c.matUnknown}×). U odjeljku Materijal unesite ponudu trgovine ili svoju procjenu; ako stavka nema materijal na popisu, dodajte ga ili u troškovniku označite da materijal daje izvođač.` : ''} Najniža uz dopunu nedostajućih stavki referentnim cijenama: <b>${esc(offerName(c.offer))}</b> ${eur(c.totalFilled)}.</div>`;
   }
   const ins = materialInsight(ctx, s.sec).map((x) => `<div class="note ${x.mine < x.implied ? 'good' : ''}"><b>${esc(x.supplier)}</b> za materijal u ${x.n} stavki računa ${eur(x.implied)} (razlika između dviju varijanti). Vaš materijal prema ponudama trgovina: ${eur(x.mine)}. ${x.mine < x.implied ? `Kupnjom materijala sami štedite oko ${eur(x.implied - x.mine)}.` : `Isplativije je da materijal nabavi izvođač (${eur(x.mine - x.implied)} jeftinije).`}</div>`).join('');
-  const col = (o) => `<th class="n opt">${esc(o.offer.supplier)}<div class="src">${o.offer.variant === 'R' ? 'samo rad + moj mat.' : 'rad + materijal'}</div><div class="acts" style="justify-content:flex-end;margin-top:4px;gap:4px"><button class="btn sm ghost" data-edit="${o.offer.id}">Otvori</button><button class="btn sm ${o.offer.status === 'prihvaćeno' ? '' : 'ghost'}" data-accept="${o.offer.id}">${o.offer.status === 'prihvaćeno' ? '✓' : 'Prihvati'}</button></div></th>`;
-  return `<div class="card" id="secDetail"><div class="card-h"><h2>${esc(secLabel(s.sec))}</h2><span class="muted small">referenca ${eur(s.ref)} s PDV-om</span></div>
-   ${rec}${ins}
+  const col = (o) => `<th class="n opt">${esc(o.offer.supplier)}<div class="src">${o.offer.variant === 'R' ? 'samo rad + moj mat.' : 'rad + materijal'}</div><div class="acts" style="justify-content:flex-end;margin-top:4px;gap:4px"><button class="btn sm ghost" data-edit="${o.offer.id}">Otvori</button><button class="btn sm ${o.offer.status === 'prihvaćeno' ? '' : 'ghost'}" data-accept="${o.offer.id}">${o.offer.status === 'prihvaćeno' ? icon('check') : 'Prihvati'}</button></div></th>`;
+  const selfBlock = s.selfIds.length ? `<div class="card" style="background:var(--panel2)"><div class="card-h"><h3>Radim sam</h3><span class="good"><b>Ušteda ${eur(s.selfSave)}</b></span></div><div class="scroll"><table class="stack"><thead><tr><th>Stavka</th><th class="n">Izvođač bi naplatio</th><th class="n">Moj trošak</th><th class="n">Ušteda</th></tr></thead><tbody>
+    ${s.selfs.map((x) => `<tr class="click" data-item="${x.it.id}"><td><div class="opis">${esc(x.it.rb)} ${esc(itemTitle(x.it))}</div></td><td class="n">${eur(x.alt.total)}<div class="src">${esc(x.alt.src)}</div></td><td class="n">${eur(x.mine)}${x.matUnknown ? '<div class="src warn">materijal bez cijene</div>' : '<div class="src">materijal' + (+x.it.selfCost ? ' + ostalo' : '') + '</div>'}</td><td class="n good"><b>${eur(x.save)}</b></td></tr>`).join('')}
+    </tbody></table></div></div>` : '';
+  return `<div class="card" id="secDetail"><div class="card-h"><h2>${esc(secLabel(s.sec))}</h2><div class="acts"><span class="muted small">referenca ${eur(s.ref)} s PDV-om</span>${s.ids.length ? `<button class="btn sm ghost" data-selfall="1">Radim sam cijelu skupinu</button>` : ''}${s.selfIds.length ? `<button class="btn sm ghost" data-selfall="0">Sve vrati izvođačima</button>` : ''}</div></div>
+   ${selfBlock}${s.ids.length ? rec : ''}${ins}
    ${opts.length ? `<div class="scroll"><table class="cmp"><thead><tr><th>Stavka</th><th class="n">Kol.</th><th class="n">Referenca</th>${opts.map(col).join('')}</tr></thead><tbody>
    ${ids.map((id) => { const it = ctx.items.get(id); const rt = refTotal(ctx, it);
      const vals = opts.map((o) => { const u = offerUnit(ctx, o.offer, id); if (u == null) return null; let v = u * it.kol, mat = 0, unk = 0, noLink = false; if (o.offer.variant === 'R') { const mm = myMaterial(ctx, id); mat = mm.total; unk = mm.unknown; noLink = mm.noLink; v += mat; } return { v, u, mat, unk, noLink }; });
      const ok = vals.filter((x) => x && !x.unk).map((x) => x.v); const min = ok.length ? Math.min(...ok) : null;
-     return `<tr><td><div class="opis" title="${esc(it.opis)}">${esc(it.rb)} ${esc(itemTitle(it))}</div></td><td class="n">${qty(it.kol)} ${esc(it.jm)}</td><td class="n">${eur(rt)}</td>
-     ${vals.map((x) => !x ? '<td class="n miss">—</td>' : `<td class="n ${x.v === min && ok.length > 1 ? 'best' : ''}">${eur(x.v)}${x.mat ? `<span class="dev muted">rad ${eur(x.v - x.mat)} + mat. ${eur(x.mat)}</span>` : ''}${x.unk ? `<span class="dev warn">${x.noLink ? '+ materijal nije povezan' : '+ materijal bez cijene'}</span>` : ''}<span class="dev ${devCls(rt ? (x.v / rt - 1) * 100 : null)}">${rt ? pct((x.v / rt - 1) * 100) : ''}</span></td>`).join('')}</tr>`; }).join('')}
+     return `<tr><td><div class="opis" title="${esc(it.opis)}">${esc(it.rb)} ${esc(itemTitle(it))}</div><button type="button" class="linkbtn src" data-selfone="${it.id}">radim sam</button></td><td class="n">${qty(it.kol)} ${esc(it.jm)}</td><td class="n">${eur(rt)}</td>
+     ${vals.map((x, k) => { if (!x) return '<td class="n miss">—</td>'; const src = ctx.lineMap.get(opts[k].offer.id)?.get(id)?.src; return `<td class="n ${x.v === min && ok.length > 1 ? 'best' : ''}">${src?.file ? `<button type="button" class="linkbtn" data-src='${esc(JSON.stringify({ ...src, offer: opts[k].offer.id }))}' title="Prikaži u ponudi">${eur(x.v)} ${icon('file', 'mute')}</button>` : eur(x.v)}${x.mat ? `<span class="dev muted">rad ${eur(x.v - x.mat)} + mat. ${eur(x.mat)}</span>` : ''}${x.unk ? `<span class="dev warn">${x.noLink ? '+ materijal nije povezan' : '+ materijal bez cijene'}</span>` : ''}<span class="dev ${devCls(rt ? (x.v / rt - 1) * 100 : null)}">${rt ? pct((x.v / rt - 1) * 100) : ''}</span></td>`; }).join('')}</tr>`; }).join('')}
    </tbody><tfoot>
      <tr><td>Ukupno ponuđeno</td><td></td><td class="n">${eur(s.ref)}</td>${opts.map((o) => `<td class="n">${eur(o.total)}</td>`).join('')}</tr>
      <tr><td class="small muted">Obuhvat</td><td></td><td></td>${opts.map((o) => `<td class="n small ${o.complete ? 'good' : 'warn'}">${o.priced}/${o.n}${o.matUnknown ? ` · ${o.matUnknown}× mat. ?` : ''}</td>`).join('')}</tr>
@@ -384,7 +405,7 @@ export function renderMaterijal(el) {
       return `<tr class="click" data-m="${m.id}"><td><b>${esc(m.name)}</b> <span class="src">${esc(m.src || '')}</span><div class="src">${esc(phaseName(m.faza))}${m.note ? ' · ' + esc(m.note) : ''}</div></td><td class="n">${qty(m.kol)} ${esc(m.jm)}</td>
       <td>${orderDate(m) ? fd(ds(orderDate(m))) : '–'}<div class="src">rok ${esc(m.lead || 0)} d</div></td><td><span class="tag ${u[1]}">${esc(u[0])}</span></td>
       <td class="small">${b ? `${esc(b.offer.supplier)}<div class="src">${eur(b.total)} s PDV-om</div>` : m.est ? `<span class="muted">procjena ${eur(m.est)}</span>` : '<span class="muted">nema ponude</span>'}</td>
-      <td><button class="btn sm ghost" data-next="${m.id}">→ ${esc(nx)}</button></td></tr>`; }).join('')}
+      <td><button class="btn sm ghost" data-next="${m.id}">${icon('right')} ${esc(nx)}</button></td></tr>`; }).join('')}
     </tbody></table></div>`;
   } else {
     const st = shopTable(ctx, rows);
@@ -394,13 +415,13 @@ export function renderMaterijal(el) {
     <div class="grid"><div class="rec"><span class="muted small">Najjeftinija kombinacija (svaki materijal tamo gdje je najjeftiniji)</span><b class="big">${eur(st.split)}</b><span class="small">${covered.length} materijala · trgovine: ${st.usedShops.map((o) => esc(o.supplier)).join(', ')}${st.splitDelivery ? ` · dostava ${eur(st.splitDelivery)}` : ''}</span></div>
     <div class="rec"><span class="muted small">Sve u jednoj trgovini</span>${full.length ? `<b class="big">${esc(full[0].offer.supplier)} · ${eur(full[0].total)}</b><span class="small">${full.length > 1 ? `sljedeća: ${esc(full[1].offer.supplier)} ${eur(full[1].total)} · ` : ''}razlika prema kombinaciji ${eur(full[0].total - st.split)}</span>` : '<span class="small">Nijedna trgovina nije ponudila sve materijale s popisa.</span>'}</div></div>
     <div class="scroll"><table class="cmp"><thead><tr><th>Materijal</th><th class="n">Količina</th>${st.shops.map((o) => `<th class="n opt">${esc(o.supplier)}<div class="src">${VAT[o.vat] || ''}</div><button class="btn sm ghost" data-edit="${o.id}" style="margin-top:4px">Otvori</button></th>`).join('')}</tr></thead><tbody>
-    ${st.rows.map((r) => `<tr><td>${esc(r.m.name)}</td><td class="n">${qty(r.m.kol)} ${esc(r.m.jm)}</td>${r.cells.map((c) => !c ? '<td class="n miss">—</td>' : `<td class="n ${c.total === r.min && st.shops.length > 1 ? 'best' : ''}">${eur(c.total)}<span class="dev muted">${eur2(c.unit)}/${esc(r.m.jm)}</span></td>`).join('')}</tr>`).join('')}
+    ${st.rows.map((r) => `<tr><td>${esc(r.m.name)}</td><td class="n">${qty(r.m.kol)} ${esc(r.m.jm)}</td>${r.cells.map((c, j) => { if (!c) return '<td class="n miss">—</td>'; const src = ctx.lineMap.get(st.shops[j].id)?.get(r.m.id)?.src; return `<td class="n ${c.total === r.min && st.shops.length > 1 ? 'best' : ''}">${src?.file ? `<button type="button" class="linkbtn" data-src='${esc(JSON.stringify({ ...src, offer: st.shops[j].id }))}' title="Prikaži u ponudi">${eur(c.total)} ${icon('file', 'mute')}</button>` : eur(c.total)}<span class="dev muted">${eur2(c.unit)}/${esc(r.m.jm)}</span></td>`; }).join('')}</tr>`).join('')}
     </tbody><tfoot><tr><td>Dostava</td><td></td>${st.baskets.map((b) => `<td class="n">${b.delivery ? eur(b.delivery) : ''}</td>`).join('')}</tr>
     <tr><td>Ukupno</td><td></td>${st.baskets.map((b) => `<td class="n">${eur(b.total)}<span class="dev muted">${b.n} materijala</span></td>`).join('')}</tr></tfoot></table></div>`;
   }
   el.innerHTML = `
   <div class="head"><div><h1>Materijal</h1><p>Vlastita nabava: rokovi narudžbe i usporedba ponuda trgovina.</p></div>
-   <div class="acts"><button class="btn ghost" id="mReq">Upit za trgovine (Excel)</button><button class="btn" id="mNew">+ Materijal</button></div></div>
+   <div class="acts"><button class="btn ghost" id="mReq">${icon('download')} Upit za trgovine (Excel)</button><button class="btn" id="mNew">${icon('plus')} Materijal</button></div></div>
   <div class="chips" style="margin-bottom:12px"><button class="chip ${matTab === 'narudzbe' ? 'on' : ''}" data-tab="narudzbe">Narudžbe</button><button class="chip ${matTab === 'trgovine' ? 'on' : ''}" data-tab="trgovine">Usporedba trgovina</button></div>
   <div class="filters"><select id="mPh">${phOpts}</select><select id="mSt"><option value="">Svi statusi</option>${MAT_ST.map((s) => `<option ${s === mF.st ? 'selected' : ''}>${s}</option>`).join('')}</select><input type="search" id="mQ" placeholder="Traži…" value="${esc(mF.q)}"></div>
   <div class="card">${rows.length ? body : '<div class="empty">Nema materijala za ovaj filter.</div>'}</div>`;
@@ -413,11 +434,14 @@ export function renderMaterijal(el) {
   $$('[data-edit]', el).forEach((b) => b.onclick = () => openEditor(b.dataset.edit));
   $('#mNew', el).onclick = () => editMaterial(null);
   $('#mReq', el).onclick = () => requestDialog(rows);
+  bindSrc(el);
 }
 function editMaterial(id) {
   const m = id ? D().materials.find((x) => x.id === id) : { id: uid('m'), name: '', jm: 'kom', kol: 1, stavka: '', faza: '', lead: 7, orderDate: '', status: 'treba naručiti', supplier: '', est: null, src: 'RUČNO', note: '' };
   const itemOpts = '<option value="">— nije vezano uz stavku —</option>' + D().secs.map((s) => `<optgroup label="${esc(secLabel(s))}">${D().items.filter((i) => i.sec === s.id).map((i) => `<option value="${i.id}" ${i.id === m.stavka ? 'selected' : ''}>${esc((i.rb + ' ' + itemTitle(i)).slice(0, 90))}</option>`).join('')}</optgroup>`).join('');
-  openDialog(`<h2>${id ? 'Materijal' : 'Novi materijal'}</h2><div class="form">
+  const it = D().items.find((i) => i.id === m.stavka);
+  const links = [...(m.links || []), ...(it ? itemLinks(it).map((l) => (l.row ? { ...l, label: `Troškovnik, stavka ${it.rb}` } : l)) : [])];
+  const f = openDialog(`<h2>${id ? 'Materijal' : 'Novi materijal'}</h2><div class="acts">${linkButtons(links)}${id ? searchButton(m.name.split(/[ ,–(]/).filter(Boolean).slice(0, 3).join(' ')) : ''}</div><div class="form">
    <label class="full">Naziv<input name="name" required value="${esc(m.name)}"></label>
    <label>Količina<input name="kol" inputmode="decimal" value="${esc(m.kol)}"></label><label>Jedinica<input name="jm" value="${esc(m.jm)}"></label>
    <label class="full">Stavka troškovnika (za varijantu „samo rad”)<select name="stavka">${itemOpts}</select></label>
@@ -427,12 +451,13 @@ function editMaterial(id) {
    <label>Status<select name="status">${MAT_ST.map((s) => `<option ${s === m.status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
    <label>Moja procjena ukupno s PDV-om (€)<input name="est" inputmode="decimal" value="${esc(m.est ?? '')}" placeholder="kad još nema ponude"></label>
    <label>Dobavljač<input name="supplier" value="${esc(m.supplier || '')}"></label>
-   <label class="full">Bilješke<textarea name="note">${esc(m.note || '')}</textarea></label></div>
+   <label class="full">Bilješke<textarea name="note">${esc(m.note || '')}</textarea></label>${linkEditorHtml(m.links || [])}</div>
    <div class="act">${id ? '<button class="btn danger left" name="x" value="del">Obriši</button>' : ''}<button class="btn ghost" value="cancel">Odustani</button><button class="btn">Spremi</button></div>`, (fd, f, sub) => {
     if (sub?.value === 'del') { remove('materials', m.id); return; }
     const it = D().items.find((i) => i.id === fd.get('stavka'));
-    upsert('materials', { ...m, name: fd.get('name'), kol: parseNum(fd.get('kol')) ?? 0, jm: fd.get('jm'), stavka: fd.get('stavka'), faza: fd.get('faza') || it?.faza || '', lead: parseNum(fd.get('lead')) || 0, orderDate: fd.get('orderDate'), status: fd.get('status'), est: parseNum(fd.get('est')), supplier: fd.get('supplier'), note: fd.get('note') });
+    upsert('materials', { ...m, name: fd.get('name'), kol: parseNum(fd.get('kol')) ?? 0, jm: fd.get('jm'), stavka: fd.get('stavka'), faza: fd.get('faza') || it?.faza || '', lead: parseNum(fd.get('lead')) || 0, orderDate: fd.get('orderDate'), status: fd.get('status'), est: parseNum(fd.get('est')), supplier: fd.get('supplier'), note: fd.get('note'), links: applyLinkEditor(fd, m.links || []) });
   });
+  bindLinkButtons(f);
 }
 function requestDialog(rows) {
   openDialog(`<h2>Upit za ponudu trgovinama</h2><p class="muted small">Excel s popisom materijala i praznim stupcem za cijenu. Kad ga trgovina vrati ispunjenog, aplikacija ga čita automatski (šifre su u prvom stupcu).</p>
