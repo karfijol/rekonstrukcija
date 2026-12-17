@@ -1,5 +1,5 @@
 {
-  "version": "1.2.3",
-  "date": "2026-12-16",
-  "changes": "Pretraga: svaki dokument je u rezultatima samo jednom (s brojem mjesta). U dokumentu su označena sva mjesta, a gumbima se skače s jednog na drugo."
+  "version": "1.2.4",
+  "date": "2026-12-17",
+  "changes": "Stavke troškovnika mogu imati napomenu (vidi se u troškovniku). Kod ponovnog uvoza troškovnika zadržavaju se napomene, poveznice i oznaka „radim sam”."
 }

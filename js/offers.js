@@ -32,7 +32,7 @@ export function renderTroskovnik(el) {
     const st = its.reduce((a, i) => a + (i.ref || 0) * i.kol, 0);
     return `<details class="card" ${q ? 'open' : ''}><summary><span>${esc(secLabel(s))}</span> <span class="muted small">· ${its.length} st. · ${eur(st)} bez PDV-a</span></summary>
      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>R.br.</th><th>Opis</th><th>Jed.</th><th class="n">Količina</th><th class="n">Jed. cijena</th><th class="n">Ukupno</th><th>Faza</th></tr></thead><tbody>
-     ${its.map((i) => `<tr class="click" data-item="${esc(i.id)}"><td>${esc(i.rb)}</td><td><div class="opis" title="${esc(i.opis)}">${esc(itemTitle(i))}</div>${i.self ? '<span class="tag t-good">radim sam</span>' : ''}</td><td>${esc(i.jm)}</td><td class="n">${qty(i.kol)}</td><td class="n">${eur2(i.ref)}</td><td class="n">${eur((i.ref || 0) * i.kol)}</td><td class="small">${esc(phaseName(i.faza))}</td></tr>`).join('')}
+     ${its.map((i) => `<tr class="click" data-item="${esc(i.id)}"><td>${esc(i.rb)}</td><td><div class="opis" title="${esc(i.opis)}">${esc(itemTitle(i))}</div>${i.note ? `<div class="src" style="color:var(--warn)">⚠ ${esc(i.note)}</div>` : ''}${i.self ? '<span class="tag t-good">radim sam</span>' : ''}</td><td>${esc(i.jm)}</td><td class="n">${qty(i.kol)}</td><td class="n">${eur2(i.ref)}</td><td class="n">${eur((i.ref || 0) * i.kol)}</td><td class="small">${esc(phaseName(i.faza))}</td></tr>`).join('')}
      </tbody></table></div></details>`;
   }).join('') || '<div class="empty">Troškovnik još nije učitan. Uvezite Excel troškovnik s cijenama.</div>'}`;
   $('#trQ', el).oninput = (e) => { trQ = e.target.value; renderTroskovnik(el); $('#trQ', el).focus(); $('#trQ', el).setSelectionRange(trQ.length, trQ.length); };
@@ -46,7 +46,7 @@ export function renderTroskovnik(el) {
       openDialog(`<h2>Uvesti troškovnik?</h2><p>${t.items.length} stavki u ${t.secs.length} skupina. Postojeće stavke s istim retkom zadržavaju fazu; cijene i količine preuzimaju se iz nove datoteke. Ponude ostaju povezane po retku.</p>
        <div class="act"><button class="btn ghost" value="cancel">Odustani</button><button class="btn">Uvezi</button></div>`, () => {
         const now = Date.now();
-        D().items = t.items.map((i) => ({ ...i, faza: old.get(i.id)?.faza || '', u: now }));
+        D().items = t.items.map((i) => { const o = old.get(i.id) || {}; const keep = {}; ['self', 'selfCost', 'selfMat', 'links', 'note'].forEach((k) => { if (o[k] !== undefined) keep[k] = o[k]; }); return { ...i, ...keep, faza: o.faza || '', u: now }; });
         D().secs = t.secs; D().grps = t.grps; D().settings.refFile = f.name; D().settingsU = now; save();
         (D().docs || []).filter((x) => x.role === 'troskovnik').forEach((x) => upsert('docs', { ...x, role: 'ostalo' }));
         addDoc(f, 'troskovnik').catch(() => {});
@@ -63,11 +63,12 @@ export function editItem(id) {
    <label>Tko izvodi<select name="self"><option value="">izvođač (prema ponudama)</option><option value="1" ${it.self ? 'selected' : ''}>radim sam</option></select></label>
    <label>Moji dodatni troškovi, s PDV-om (€)<input name="selfCost" inputmode="decimal" value="${esc(it.selfCost ?? '')}" placeholder="najam alata, pomoć…"></label>
    <label class="full">Kad izvođač daje samo rad, materijal za ovu stavku<select name="selfMat"><option value="">procijeni iz opisa (${needsMat({ ...it, selfMat: undefined }) ? 'kupujem ja' : 'nije potreban'})</option><option value="1" ${it.selfMat === true ? 'selected' : ''}>kupujem ja</option><option value="0" ${it.selfMat === false ? 'selected' : ''}>daje izvođač / nije potreban</option></select></label>
-   <label class="full">Faza<select name="faza">${D().phases.map((p) => `<option value="${p.id}" ${p.id === it.faza ? 'selected' : ''}>${esc(p.n + '. ' + p.name)}</option>`).join('')}</select></label>${linkEditorHtml(it.links || [])}</div>
+   <label class="full">Napomena uz stavku<textarea name="note" rows="2" placeholder="npr. izmjena u odnosu na troškovnik">${esc(it.note || '')}</textarea></label><label class="full">Faza<select name="faza">${D().phases.map((p) => `<option value="${p.id}" ${p.id === it.faza ? 'selected' : ''}>${esc(p.n + '. ' + p.name)}</option>`).join('')}</select></label>${linkEditorHtml(it.links || [])}</div>
    <div class="act"><button class="btn ghost" value="cancel">Odustani</button><button class="btn">Spremi</button></div>`, (fd) => {
     const sm = fd.get('selfMat'); const o = { ...it, kol: parseNum(fd.get('kol')) ?? it.kol, ref: parseNum(fd.get('ref')), faza: fd.get('faza') };
     if (sm === '') delete o.selfMat; else o.selfMat = sm === '1';
     o.links = applyLinkEditor(fd, it.links || []);
+    const nt = String(fd.get('note') || '').trim(); if (nt) o.note = nt; else delete o.note;
     o.self = fd.get('self') === '1'; o.selfCost = parseNum(fd.get('selfCost'));
     upsert('items', o);
   });

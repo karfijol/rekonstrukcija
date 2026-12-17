@@ -1,6 +1,6 @@
 // Verzija aplikacije. Kod svake nove verzije promijeniti OVDJE i u version.json (isti broj).
-export const APP_VERSION = '1.2.3';
-export const APP_DATE = '2026-12-16';
+export const APP_VERSION = '1.2.4';
+export const APP_DATE = '2026-12-17';
 
 const fmtDate = (d) => { const [y, m, dd] = (d || '').split('-'); return y ? `${+dd}. ${+m}. ${y}.` : ''; };
 export const versionLabel = () => `v${APP_VERSION} · ${fmtDate(APP_DATE)}`;
